@@ -396,6 +396,7 @@ static void test_gameplay_keys_and_return_home(void)
 {
     Settings s;
     settings_defaults(&s);
+    s.key_compat = 0;   /* this block asserts the standard KEY_NUM codes (new default is Nokia) */
     AppLogic logic;
     logic_init(&logic, &s, 2, true);
     CHECK(logic.screen == APP_SCREEN_RUNNING, "logic starts in the running state");

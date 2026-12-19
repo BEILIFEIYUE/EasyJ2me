@@ -20,7 +20,7 @@ void settings_defaults(Settings *settings)
     settings->sort_mode = PROGRAM_SORT_NAME_ASC;
     settings->frame_rate = FRAME_RATE_AUTO;
     settings->phone = PHONE_NOKIA;
-    settings->key_compat = 0;
+    settings->key_compat = 1;   /* J2ME Loader style: feature-phone -1..-5 codes */
     settings->volume = 100;
     settings_reset_mappings(settings);
 }
@@ -159,6 +159,15 @@ bool settings_load(Settings *settings, const char *path)
         if (settings->mapping[PAD_L1] == J2ME_TARGET_STAR) settings->mapping[PAD_L1] = J2ME_TARGET_KEY_1;
         if (settings->mapping[PAD_R1] == J2ME_TARGET_POUND) settings->mapping[PAD_R1] = J2ME_TARGET_KEY_3;
     }
+    if (mapping_version < 4) {
+        /* v1.5.17: after looking at J2ME Loader, the default for directions/OK is
+         * the feature-phone code set (KEY_UP=-1, DOWN=-2, LEFT=-3, RIGHT=-4,
+         * FIRE=-5).  getGameAction() accepts both sets, so games using it still
+         * work, and games that compare raw keyCode (the old Nokia-era ones) now
+         * work out of the box.  The key-compat option can still pick KEY_NUM
+         * (50/56/52/54/53) or "both". */
+        settings->key_compat = 1;
+    }
     return true;
 }
 
@@ -176,7 +185,7 @@ bool settings_save(const Settings *settings, const char *path)
     fprintf(file, "phone=%d\n", settings->phone);
     fprintf(file, "key_compat=%d\n", settings->key_compat);
     fprintf(file, "volume=%d\n", settings->volume);
-    fprintf(file, "mapping_version=%d\n", 3);
+    fprintf(file, "mapping_version=%d\n", 4);
     fprintf(file, "data_dir=%s\n", settings->data_dir);
     fprintf(file, "last_jar=%s\n", settings->last_jar);
     for (int i = 0; i < MAP_SOURCE_COUNT; ++i) {

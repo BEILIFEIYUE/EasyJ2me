@@ -256,3 +256,11 @@ first release; do not promote to stable without the player's approval.  Never co
   events per press (double step) in "both" mode; games that compare keyCode directly (e.g. 萌之少女) only
   match one.  handle_phone cycles key_compat over 3; phone overlay value shows 标准 KEY_NUM / Nokia -1..-5 /
   两者都发.  Scan: 新西游记/CS斩首行动/飞镖/1943 use getGameAction; 剑齿虎/涂鸦/萌之少女 do not.
+
+- v1.5.17: looked at J2ME Loader (nikita36078) source: its default android map sends KEY_UP=-1 KEY_DOWN=-2 KEY_LEFT=-3
+  KEY_RIGHT=-4 KEY_FIRE=-5 (defined in its Canvas), softkeys -6/-7; its getGameAction() table knows both those
+  and KEY_NUM2/4/6/8/5.  Layout options: default/Siemens (-59..-62)/Motorola/Nokia E62/custom.
+  So changed our default key_compat to 1 (Nokia -1..-5) and mapping_version<4 migrates to it.
+  Verified in preview with default: 剑齿虎 up (键码 -1) still switches 开始游戏→退出游戏, darts OK (键码 -5)
+  still leaves SOUND→main menu.  key_compat 0 (KEY_NUM) / 2 (both) remain available in 机型与声音.
+  tests: the running-logic block pins s.key_compat=0 because it asserts the KEY_NUM codes.
