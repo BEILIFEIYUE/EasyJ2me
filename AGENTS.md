@@ -197,3 +197,9 @@ first release; do not promote to stable without the player's approval.  Never co
   on device); writeFrame reuses int[]/byte[] buffers and does one getRGB for the whole image. MIDletLoader
   describeFailure() unwraps InvocationTargetException etc and appends the cause + top stack frames to the
   on-screen error.
+
+- v1.5.8: Gizlet OS has no system fonts -> AWT SunFontManager threw "Probable fatal error: No fonts found." in any
+  MIDlet that creates a Font (visible after v1.5.7 unwrapped InvocationTargetException). assets/fonts/
+  GizletSans-Regular.ttf is a ~9.8MB sub set (ASCII/Latin/punct/kana/CJK 4E00-9FFF/fullwidth) of GizletSans.
+  host_launch() writes <session>/easyj2me-fonts.conf (dir=<app_dir>/assets/fonts, cachedir=<save_dir>/fontcache)
+  into HostPaths.fontconfig; host.c sets FONTCONFIG_FILE in the POSIX child before execv (Windows path unchanged).

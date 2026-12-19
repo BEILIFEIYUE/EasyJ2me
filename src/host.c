@@ -431,6 +431,10 @@ bool host_start(const HostPaths *paths, HostStatus *status)
         if (paths->media_dir[0]) {
             if (chdir(paths->media_dir) != 0) { /* keep the inherited directory */ }
         }
+        /* v1.5.8: on Gizlet OS there are no system fonts, so AWT's
+         * SunFontManager threw "No fonts found" for any game that creates a
+         * Font.  Point fontconfig at the font bundled with the app. */
+        if (paths->fontconfig[0]) setenv("FONTCONFIG_FILE", paths->fontconfig, 1);
         execv(paths->java_bin, argv);
         {
             char failure[1024];

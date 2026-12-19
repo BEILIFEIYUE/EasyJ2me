@@ -49,6 +49,7 @@ typedef struct HostPaths {
     char jar_path[1024];
     int lcd_width;
     int lcd_height;
+    char fontconfig[1024];   /* generated fontconfig file for the bundled AWT font (POSIX) */
 } HostPaths;
 
 typedef struct HostStatus {
