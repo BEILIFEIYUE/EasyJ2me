@@ -1,12 +1,12 @@
 # EasyJ2me
 
-A button-first **J2ME (MIDP 2.0 / CLDC)** game player for Gizlet OS handhelds, built by porting the
-[FreeJ2ME](https://github.com/hex007/freej2me) emulator to a Gizlet device application and giving it
-the same interaction model, layout language and menus as EasyMrp.
+A button-first **J2ME (MIDP 2.0 / CLDC)** game player for Gizlet OS handhelds, built on the
+[FreeJ2ME](https://github.com/hex007/freej2me) emulator.
 
 EasyJ2me plays the player's own `.jar` MIDlets — the classic 2000s feature-phone games — from the
-J2ME folder (default `/media/tf1/EasyJ2me` on Gizlet OS, created if missing; a workstation preview uses
-`j2me/` inside its save directory) or from any folder chosen in **SELECT → J2ME 目录**.
+J2ME folder (on Gizlet OS: `/media/tf2/EasyJ2me`, then `/media/tf1/EasyJ2me`, then `/home/EasyJ2me`,
+each created if missing; a workstation preview uses `j2me/` inside its save directory) or from any
+folder chosen in **SELECT → J2ME 目录**.
 
 ## UI on 640x480
 
@@ -35,7 +35,7 @@ corners; `scripts/icon_design.py` is the old fallback when no `store/icon.png` e
 
 ## Controls (Gizlet baseline: east = A, south = B)
 
-The library and every menu use the fixed EasyMrp controls:
+The library and every menu use fixed gamepad controls:
 
 - **D-pad**: move focus; in a game, send the direction keys.
 - **A**: confirm / run; in a game, the right softkey.

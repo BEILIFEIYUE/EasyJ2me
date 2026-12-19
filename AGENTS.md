@@ -320,3 +320,8 @@ first release; do not promote to stable without the player's approval.  Never co
   the fs.external host-broker permission can mkdir on TF2 (not declared).  So mkdir usually fails -> existing
   readable folder accepted as before, else next candidate; writable data (RMS) already falls back to session
   via the v1.5.13 probe.
+
+- v1.6.0: rewrote the public description texts (gizlet.toml description/descriptions, store/about.en.md,
+  store/about.zh-CN.md, UI About overlay lines, README intro): no EasyMrp mentions, no bundled/no-games/
+  changelog style sentences - just what the app is and does.  Version 1.6.0, promoted to the stable channel
+  (first formal release) after a dev upload.

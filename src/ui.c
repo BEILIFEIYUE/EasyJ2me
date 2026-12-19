@@ -1591,18 +1591,18 @@ static void render_overlay_about(J2meUi *ui, const UiScene *scene)
     overlay_tag_right(ui, x + w - 22.0f, y + 22.0f, "ABOUT");
 
     const char *lines_en[] = {
-        "A J2ME (MIDP 2.0 / CLDC) game player for Gizlet OS, FreeJ2ME core (GPL-3.0).",
-        "Runtime: OpenJDK 8 bundled with the app; no system Java needed.",
-        "Put .jar files in the J2ME folder (TF2, then TF1, then /home/EasyJ2me), or pick another folder in the menu.",
-        "SELECT opens the menu, START asks to return home, A and B confirm and go back.",
-        "UI modelled on EasyMrp. No games are bundled."
+        "A J2ME (MIDP 2.0 / CLDC) game player for Gizlet OS, built on the FreeJ2ME engine (GPL-3.0).",
+        "Runs on OpenJDK 8; .jar games start straight from the library.",
+        "J2ME folder: EasyJ2me on TF2, then TF1, then /home/EasyJ2me (or pick one in the menu).",
+        "SELECT opens the menu, START returns home, A/B confirm and go back.",
+        "Fonts follow the emulated screen resolution; pad buttons can be remapped."
     };
     const char *lines_zh[] = {
-        "Gizlet OS 上的 J2ME（MIDP 2.0 / CLDC）游戏播放器，FreeJ2ME 内核（GPL-3.0）。",
-        "运行时：应用内置 OpenJDK 8，无需系统 Java。",
-        "把 .jar 放入 J2ME 目录（优先 TF2，其次 TF1，最后 /home/EasyJ2me），或选择其他文件夹。",
-        "SELECT 打开菜单，START 询问返回主页，A/B 确认与返回。",
-        "界面参考 EasyMrp，不附带任何游戏。"
+        "Gizlet OS 上的 J2ME（MIDP 2.0 / CLDC）游戏播放器，基于 FreeJ2ME 引擎（GPL-3.0）。",
+        "使用 OpenJDK 8 运行时，在游戏库中直接启动 .jar 游戏。",
+        "J2ME 目录：优先 TF2 卡的 EasyJ2me，其次 TF1，最后 /home/EasyJ2me；也可在菜单中选择。",
+        "SELECT 打开菜单，START 返回主页，A/B 确认与返回。",
+        "字体随模拟屏幕分辨率缩放，手柄按键可重新映射。"
     };
     float ty = y + 104.0f;
     for (int i = 0; i < 5; ++i) {
