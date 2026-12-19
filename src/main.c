@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.4.0"
+#define EASYJ2ME_VERSION "1.4.1"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -386,7 +386,7 @@ static void app_refresh_programs(App *app, bool keep_focus)
 /* The bundled Java 8 runtime travels in runtime/jre.tar.gz inside the .gzl.
  * On first launch it is unpacked into <save_dir>/jre, so the app always runs
  * on its own Java 8 and never needs a system JVM. */
-#define BUNDLE_MARKER ".easyj2me-jre8-v2"
+#define BUNDLE_MARKER ".easyj2me-jre8-v3"
 
 /* True when the file can be opened for reading (no extension assumptions). */
 static bool file_readable(const char *path)

@@ -29,7 +29,7 @@ corners; `scripts/icon_design.py` is the old fallback when no `store/icon.png` e
 | Native front end (C11 + SDL2) | `src/main.c`, `src/ui.c`, `src/host.c`, `src/settings.c`, `src/logic.c`, `src/layout.c`, `src/utf8.c` | Gamepad-first library, menus, display scaling, audio output and the host lifecycle. |
 | FreeJ2ME core (Java 8) | `freej2me-master/src` (upstream), `api/` (vendored copy of the MIDP/CLDC/Nokia/ASM classes) | The MIDlet runtime. `src/java/` holds the four classes EasyJ2me overrides. |
 | Overrides | `src/java/org/recompile/mobile/MIDletLoader.java`, `PlatformPlayer.java`, `src/java/org/recompile/freej2me/EasyJ2meHost.java`, `src/java/javafx/scene/canvas/WritableImage.java` | See "Porting notes" below. |
-| Bundled Java runtime | `runtime/jre.tar.gz` (trimmed OpenJDK 8 aarch64, 93 MiB unpacked) | Unpacked into the save directory on first launch; the app never needs a system JVM. `EASYJ2ME_FULL_JRE=1` packages the untrimmed JRE. |
+| Bundled Java runtime | `runtime/jre.tar.gz` (full, untrimmed OpenJDK 8 aarch64, 106 MiB unpacked) | Unpacked into the save directory on first launch; the app never needs a system JVM. The complete runtime is bundled because some JARs need parts the old trimmed JRE lacked; `EASYJ2ME_TRIM_JRE=1` builds the trimmed variant instead. |
 | Demo MIDlet | `sample/BeanSaga.java` → `runtime/demo/BeanSaga.jar` | An original endless jumper written for this project; shipped as a legal, playable demo. |
 | Build scripts | `scripts/dev.py`, `scripts/make_frame_png.py`, `scripts/make_art.py`, `scripts/subset_font.py` | Test, build, capture and package. |
 
@@ -81,7 +81,7 @@ sends real arrow keys.  Settings live in `settings.ini` under the profile's save
 6. **Build.**  `zig cc -target aarch64-linux-gnu.2.36` builds `bin/easy-j2me` from the seven C
    sources with only SDL2 as a dynamic dependency (from Runtime 1).  `runtime/jre.tar.gz` carries an
    OpenJDK 8 aarch64 JRE; the first launch unpacks it into `<save_dir>/jre` (marked with
-   `.easyj2me-jre8-v2`) and the FreeJ2ME host runs on it.  No browser (web) package exists: the
+   `.easyj2me-jre8-v3`) and the FreeJ2ME host runs on it.  No browser (web) package exists: the
    FreeJ2ME core needs a JVM, which the web player does not provide.
 7. `scripts/squashfs.py` (pure-Python SquashFS 4.0 writer/reader with a round-trip test) is kept as
    a packaging utility for SquashFS payloads; the published app does not need one.

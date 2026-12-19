@@ -408,15 +408,19 @@ def package_command(args: list[str]) -> int:
     runtime_dir = stage_root / "runtime"
     runtime_dir.mkdir(parents=True, exist_ok=True)
     jre_source = base_runtime
-    if os.environ.get("EASYJ2ME_FULL_JRE") == "1":
-        print("bundling the untrimmed JRE (EASYJ2ME_FULL_JRE=1)")
-    else:
+    # The FULL runtime is the default: the trimmed JRE lacked pieces some JARs
+    # need (AWT natives, fonts, JS engine, ...), and v1.4.0 is the first build
+    # that ships the complete OpenJDK 8 runtime.  Set EASYJ2ME_TRIM_JRE=1 to
+    # build the old trimmed JRE instead.
+    if os.environ.get("EASYJ2ME_TRIM_JRE") == "1":
         trimmed = BUILD / "jre8-trimmed"
         sys.path.insert(0, str(ROOT / "scripts"))
         import trim_jre  # noqa: PLC0415
         before, after = trim_jre.trim(base_runtime, trimmed)
         print(f"trimmed JRE: {before / 1048576:.1f} MiB -> {after / 1048576:.1f} MiB")
         jre_source = trimmed
+    else:
+        print("bundling the full (untrimmed) JRE")
     build_jre_archive(jre_source, runtime_dir / "jre.tar.gz")
     shutil.copy2(host_jar, runtime_dir / "easyj2me-host.jar")
     shutil.copy2(api_jar, runtime_dir / "j2me-cli.jar")

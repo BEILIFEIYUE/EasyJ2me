@@ -17,8 +17,8 @@ calls System.loadLibrary("awt"); dropping libawt.so crashed every MIDlet with
 UnsatisfiedLinkError (the toast showed "游戏已退出: Exception in thread main
 java.lang.UnsatisfiedLinkError ... at java.awt.image.ColorModel$1.run").
 
-scripts/dev.py uses this by default; set EASYJ2ME_FULL_JRE=1 to bundle the
-untrimmed JRE instead.
+NOT the default any more: scripts/dev.py bundles the full JRE unless
+EASYJ2ME_TRIM_JRE=1 is set.
 """
 from __future__ import annotations
 
