@@ -434,6 +434,50 @@ int main(void)
     test_gameplay_keys_and_return_home();
     test_ab_normalization_and_swap();
     test_visible_window_helpers();
+    /* --- 8-way direction synthesis (J2ME has only four direction keys) --- */
+    {
+        DirectionState st;
+        bool out[4];
+        unsigned int order[4];
+
+        /* single direction passes through */
+        memset(&st, 0, sizeof(st));
+        st.committed[1] = true;                 /* down */
+        order[0] = 0; order[1] = 5; order[2] = 0; order[3] = 0;
+        logic_direction_keys(&st, order, out);
+        CHECK(out[1] && !out[0] && !out[2] && !out[3], "single direction sends one key");
+
+        /* 4-way seg moves diagonally: orthogonal axes both held */
+        memset(&st, 0, sizeof(st));
+        st.committed[0] = true; st.committed[3] = true;   /* up + right */
+        order[0] = 1; order[1] = 0; order[2] = 0; order[3] = 2;
+        logic_direction_keys(&st, order, out);
+        CHECK(out[0] && out[3] && !out[1] && !out[2], "up+right sends both keys (diagonal)");
+
+        /* D-pad + stick merged: stick supplies up, D-pad supplies right */
+        st.committed[0] = true; st.committed[3] = true;   /* same physical set */
+        logic_direction_keys(&st, order, out);
+        CHECK(out[0] && out[3], "D-pad and stick combine into a diagonal");
+
+        /* opposite directions keep the newest press */
+        memset(&st, 0, sizeof(st));
+        st.committed[0] = true; st.committed[1] = true;
+        order[0] = 3; order[1] = 4; order[2] = 0; order[3] = 0;
+        logic_direction_keys(&st, order, out);
+        CHECK(out[1] && !out[0], "newer of up/down wins");
+
+        /* blocked (MIDlet cannot take diagonals): keep the newest axis only */
+        memset(&st, 0, sizeof(st));
+        st.committed[0] = true; st.committed[3] = true;
+        st.blocked = true;
+        order[0] = 7; order[1] = 0; order[2] = 0; order[3] = 2;
+        logic_direction_keys(&st, order, out);
+        CHECK(out[0] && !out[3], "blocked diagonal keeps the newest axis (up)");
+        order[0] = 2; order[3] = 9;
+        logic_direction_keys(&st, order, out);
+        CHECK(out[3] && !out[0], "blocked diagonal keeps the newer right axis");
+    }
+
     printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

@@ -28,6 +28,15 @@
 #define EASYJ2ME_VERSION "1.0.0"
 #define MAX_PATH_LEN 1024
 #define FAVORITES_MAX 16384
+/* 8-way pad synthesis: the D-pad and the left stick are merged into one
+ * logical 8-way direction set for the MIDlet (J2ME itself only has 4-way key
+ * codes, so a diagonal sends the two matching direction keys).  A short hold
+ * gate keeps two accidental adjacent buttons pressed within one frame from
+ * turning into a diagonal, and a MIDlet that only understands one direction at
+ * a time still gets the newest one instead of losing both. */
+#define DIR_GATE_MS 55
+#define DIR_NO_DIAG_MS 110
+#define DIR_FRAME_MS 16
 
 typedef struct App {
     SDL_Window *window;
@@ -92,6 +101,17 @@ typedef struct App {
 
     bool source_down[MAP_SOURCE_COUNT];
     int source_key[MAP_SOURCE_COUNT];
+    /* logical 8-way directions: physical D-pad / stick requests + what is sent */
+    bool dir_req[4];              /* up, down, left, right held on any input */
+    unsigned int dir_req_time[4];
+    bool dir_pending[4];          /* press waiting for the gate (paired press) */
+    bool dir_committed[4];        /* set currently pressed as physical directions */
+    bool dir_sent[4];             /* direction keys actually sent to the MIDlet */
+    bool dir_ignore[4];           /* suppressed by the no-diagonal guard */
+    bool dir_blocked;             /* guard active: only one axis is sent */
+    bool dir_tick_active;         /* a pending press still needs a tick */
+    bool dir_guard;               /* watching a just-committed direction */
+    unsigned int dir_guard_until;
     int left_sector;
     int right_sector;
     Sint16 left_ax_x, left_ax_y, right_ax_x, right_ax_y;
@@ -837,9 +857,22 @@ static int key_to_pad(SDL_Keycode key)
     }
 }
 
+static void app_send_source(App *app, int source, bool pressed);
+static bool app_source_is_direction(int source);
+static void app_set_dir_request(App *app, int source, bool pressed);
+static void app_send_dir_key(App *app, int dir, bool pressed);
+
+
+/* Raw physical button: menus use it directly; while a MIDlet runs, directions
+ * are routed to the 8-way synthesis instead. */
 static void app_send_source(App *app, int source, bool pressed)
 {
     if (source < 0 || source >= MAP_SOURCE_COUNT || !app->host_started) return;
+    if (app->logic.screen == APP_SCREEN_RUNNING && app->logic.overlay == OVERLAY_NONE &&
+        app_source_is_direction(source)) {
+        app_set_dir_request(app, source, pressed);
+        return;
+    }
     if (pressed) {
         if (app->source_down[source]) return;
         int target = settings_selected_mapping(&app->settings, source);
@@ -858,12 +891,181 @@ static void app_send_source(App *app, int source, bool pressed)
 
 static void app_release_all_sources(App *app)
 {
-    for (int i = 0; i < MAP_SOURCE_COUNT; ++i) app_send_source(app, i, false);
+    for (int i = 0; i < MAP_SOURCE_COUNT; ++i) {
+        if (app->source_down[i]) app_send_source(app, i, false);
+    }
+    for (int d = 0; d < 4; ++d) {
+        if (app->dir_sent[d]) app_send_dir_key(app, d, false);
+        app->dir_sent[d] = false;
+        app->dir_req[d] = false;
+        app->dir_committed[d] = false;
+        app->dir_ignore[d] = false;
+        app->dir_pending[d] = false;
+    }
+    app->dir_blocked = false;
+    app->dir_guard = false;
+    app->dir_tick_active = false;
 }
 
-/* Quantizes one stick into eight 45-degree sectors and presses the matching
- * virtual buttons.  Opposite directions are released first so a stick can
- * never hold both. */
+/* ---- logical 8-way direction synthesis ----------------------------------
+ * J2ME has no diagonal key codes: a diagonal is the two matching direction
+ * keys.  The D-pad and the left stick are merged into one logical 4-way set
+ * (so D-pad + stick combinations work too), and a press that lands on the
+ * other axis while its neighbour is already held waits one gate (~3 frames)
+ * so two buttons meant as a diagonal arrive together instead of firing the
+ * first one alone.  If the MIDlet turns out to drop both directions when it
+ * sees a diagonal, `dir_guard` keeps the newest axis only until released. */
+
+static bool app_source_is_direction(int source)
+{
+    return source == PAD_DPAD_UP || source == PAD_DPAD_DOWN || source == PAD_DPAD_LEFT || source == PAD_DPAD_RIGHT ||
+           source == PAD_LSTICK_UP || source == PAD_LSTICK_DOWN || source == PAD_LSTICK_LEFT || source == PAD_LSTICK_RIGHT;
+}
+
+static int app_source_direction(int source)
+{
+    switch (source) {
+        case PAD_DPAD_UP: case PAD_LSTICK_UP: return 0;
+        case PAD_DPAD_DOWN: case PAD_LSTICK_DOWN: return 1;
+        case PAD_DPAD_LEFT: case PAD_LSTICK_LEFT: return 2;
+        case PAD_DPAD_RIGHT: case PAD_LSTICK_RIGHT: return 3;
+        default: return -1;
+    }
+}
+
+static int app_dir_target(App *app, int dir)
+{
+    int source = dir == 0 ? PAD_DPAD_UP : dir == 1 ? PAD_DPAD_DOWN : dir == 2 ? PAD_DPAD_LEFT : PAD_DPAD_RIGHT;
+    return settings_selected_mapping(&app->settings, source);
+}
+
+static void app_send_dir_key(App *app, int dir, bool pressed)
+{
+    int target = app_dir_target(app, dir);
+    if (target == J2ME_TARGET_NONE) return;
+    int key = settings_target_keycode(target);
+    if (key && app->host_started) host_send_key(key, pressed);
+}
+
+/* Re-emits the direction keys currently pressed (after a mapping change). */
+static void app_refresh_dir_keys(App *app)
+{
+    for (int d = 0; d < 4; ++d) {
+        if (app->dir_sent[d]) app_send_dir_key(app, d, false);
+    }
+    for (int d = 0; d < 4; ++d) {
+        if (app->dir_sent[d]) app_send_dir_key(app, d, true);
+    }
+}
+
+/* Chooses and applies which direction keys the MIDlet sees right now. */
+static void app_apply_dir_state(App *app)
+{
+    DirectionState state;
+    memset(&state, 0, sizeof(state));
+    for (int d = 0; d < 4; ++d) state.committed[d] = app->dir_committed[d] && !app->dir_ignore[d];
+    state.blocked = app->dir_blocked;
+    bool want[4];
+    logic_direction_keys(&state, app->dir_req_time, want);
+    for (int d = 0; d < 4; ++d) {
+        if (app->dir_sent[d] && !want[d]) {
+            app_send_dir_key(app, d, false);
+            app->dir_sent[d] = false;
+        }
+    }
+    for (int d = 0; d < 4; ++d) {
+        if (!app->dir_sent[d] && want[d]) {
+            app_send_dir_key(app, d, true);
+            app->dir_sent[d] = true;
+        }
+    }
+}
+
+/* A direction source was pressed or released while a MIDlet runs. */
+static void app_set_dir_request(App *app, int source, bool pressed)
+{
+    int dir = app_source_direction(source);
+    if (dir < 0) return;
+    unsigned int now = SDL_GetTicks();
+    if (pressed) {
+        if (app->dir_req[dir]) return;
+        app->dir_req[dir] = true;
+        app->dir_req_time[dir] = now;
+        bool other_axis = dir < 2 ? (app->dir_req[2] || app->dir_req[3]) : (app->dir_req[0] || app->dir_req[1]);
+        unsigned int other_time = 0;
+        for (int d2 = 0; d2 < 4; ++d2) {
+            bool same_axis = (d2 < 2) == (dir < 2);
+            if (!same_axis && app->dir_req[d2] && app->dir_req_time[d2] > other_time) other_time = app->dir_req_time[d2];
+        }
+        bool quick_pair = other_axis && (unsigned int)(now - other_time) <= DIR_GATE_MS;
+        if (other_axis && !quick_pair) {
+            /* The other axis has been held for a while: a press on the other
+             * axis may be the second half of a diagonal slightly late, so hold
+             * it for one gate frame before committing. */
+            app->dir_pending[dir] = true;
+            app->dir_tick_active = true;
+        } else {
+            app->dir_committed[dir] = true;
+            app->dir_ignore[dir] = false;
+            if (other_axis) {
+                /* Both axes held together: start the "one direction only"
+                 * settle window (harmless for 8-way MIDlets until it expires). */
+                app->dir_guard = true;
+                app->dir_guard_until = now + DIR_NO_DIAG_MS;
+            }
+            app_apply_dir_state(app);
+        }
+    } else {
+        if (!app->dir_req[dir]) return;
+        app->dir_req[dir] = false;
+        app->dir_pending[dir] = false;
+        app->dir_committed[dir] = false;
+        app->dir_ignore[dir] = false;
+        bool x = app->dir_req[0] || app->dir_req[1];
+        bool y = app->dir_req[2] || app->dir_req[3];
+        if (!(x && y)) {
+            app->dir_blocked = false;
+            app->dir_guard = false;
+        }
+        app_apply_dir_state(app);
+    }
+}
+
+/* Per-frame direction work while a MIDlet runs. */
+static void app_dir_tick(App *app)
+{
+    unsigned int now = SDL_GetTicks();
+    bool changed = false;
+    for (int d = 0; d < 4; ++d) {
+        if (app->dir_pending[d] && (int)(now - app->dir_req_time[d]) >= DIR_GATE_MS) {
+            app->dir_pending[d] = false;
+            if (app->dir_req[d]) {
+                app->dir_committed[d] = true;
+                app->dir_ignore[d] = false;
+                app->dir_guard = true;
+                app->dir_guard_until = now + DIR_NO_DIAG_MS;
+                changed = true;
+            }
+        }
+    }
+    bool any_pending = false;
+    for (int d = 0; d < 4; ++d) any_pending = any_pending || app->dir_pending[d];
+    app->dir_tick_active = any_pending;
+
+    if (app->dir_guard && !app->dir_blocked && (int)(now - app->dir_guard_until) >= 0) {
+        bool x = app->dir_committed[0] || app->dir_committed[1];
+        bool y = app->dir_committed[2] || app->dir_committed[3];
+        if (x && y) {
+            app->dir_blocked = true;
+            changed = true;
+        }
+        app->dir_guard = false;
+    }
+    if (changed) app_apply_dir_state(app);
+}
+
+/* Quantizes one stick into eight 45-degree sectors and feeds the logical
+ * directions.  Opposites release first so a stick never holds both. */
 static void app_handle_axis(App *app, Sint16 x, Sint16 y, bool left)
 {
     int sector = -1;
@@ -880,22 +1082,19 @@ static void app_handle_axis(App *app, Sint16 x, Sint16 y, bool left)
     int *cur = left ? &app->left_sector : &app->right_sector;
     if (sector == *cur) return;
     *cur = sector;
-    int up = left ? PAD_LSTICK_UP : PAD_RSTICK_UP;
-    int down = left ? PAD_LSTICK_DOWN : PAD_RSTICK_DOWN;
-    int lft = left ? PAD_LSTICK_LEFT : PAD_RSTICK_LEFT;
-    int rgt = left ? PAD_LSTICK_RIGHT : PAD_RSTICK_RIGHT;
+    if (!left) return;  /* right stick stays available for key mapping */
     bool u = (sector == 3 || sector == 4 || sector == 5);
     bool d = (sector == 1 || sector == 6 || sector == 7);
     bool l = (sector == 2 || sector == 5 || sector == 6);
     bool r = (sector == 0 || sector == 4 || sector == 7);
-    if (u) app_send_source(app, down, false);
-    if (d) app_send_source(app, up, false);
-    if (l) app_send_source(app, rgt, false);
-    if (r) app_send_source(app, lft, false);
-    app_send_source(app, up, u);
-    app_send_source(app, lft, l);
-    app_send_source(app, down, d);
-    app_send_source(app, rgt, r);
+    if (!u) app_set_dir_request(app, PAD_LSTICK_UP, false);
+    if (!d) app_set_dir_request(app, PAD_LSTICK_DOWN, false);
+    if (!l) app_set_dir_request(app, PAD_LSTICK_LEFT, false);
+    if (!r) app_set_dir_request(app, PAD_LSTICK_RIGHT, false);
+    if (u) app_set_dir_request(app, PAD_LSTICK_UP, true);
+    if (d) app_set_dir_request(app, PAD_LSTICK_DOWN, true);
+    if (l) app_set_dir_request(app, PAD_LSTICK_LEFT, true);
+    if (r) app_set_dir_request(app, PAD_LSTICK_RIGHT, true);
 }
 
 static void app_directory_fill(App *app)
@@ -973,6 +1172,7 @@ static void app_execute_effects(App *app, LogicEffects *effects)
             case LOGIC_EFFECT_SAVE_SETTINGS:
                 settings_save(&app->settings, app->settings_path);
                 app->frame_cap = settings_frame_cap(app->settings.frame_rate);
+                if (app->host_started && app->logic.screen == APP_SCREEN_RUNNING) app_refresh_dir_keys(app);
                 break;
             case LOGIC_EFFECT_LOAD_PROGRAM:
                 if (effect->value >= 0 && effect->value < app->programs.count) {
@@ -1084,6 +1284,14 @@ static void app_handle_pad(App *app, int pad, bool pressed)
         return;
     }
     pad = logic_effective_pad(pad, app->swap_ab);
+    if (app->logic.screen == APP_SCREEN_RUNNING && app->logic.overlay == OVERLAY_NONE && app_source_is_direction(pad)) {
+        /* 8-way synthesis: the D-pad and the left stick merge into one logical
+         * direction set; J2ME only has four direction keys, so a diagonal
+         * sends the two matching keys. */
+        app_set_dir_request(app, pad, pressed);
+        host_flush_input();
+        return;
+    }
     LogicEffects effects;
     logic_handle_button(&app->logic, pad, pressed, &effects);
     app_execute_effects(app, &effects);
@@ -1472,6 +1680,30 @@ static void capture_game_script(App *app, const char *keys)
         else if (c >= '0' && c <= '9') key = '0' + (c - '0');
         else if (c == 'q' || c == 'w') key = (int)c;
         else if (c == ',') { capture_game_pump(app, 8, NULL); continue; }
+        else if (c == 'u' || c == 'd' || c == 'l' || c == 'r') {
+            /* 8-way pad script: "u"/"r" press and keep holding (so "ur" makes a
+             * diagonal), "u-"/"r-" release.  A lone direction followed by a
+             * non-direction token is pressed and released like a tap. */
+            int pad = c == 'u' ? PAD_DPAD_UP : c == 'd' ? PAD_DPAD_DOWN : c == 'l' ? PAD_DPAD_LEFT : PAD_DPAD_RIGHT;
+            bool releasing = (k + 1 < total && keys[k + 1] == '-');
+            if (releasing) ++k;
+            bool tap = !releasing && !(k + 1 < total && (keys[k + 1] == 'u' || keys[k + 1] == 'd' ||
+                                                         keys[k + 1] == 'l' || keys[k + 1] == 'r'));
+            app_handle_pad(app, pad, !releasing);
+            host_flush_input();
+            /* Long enough for the diagonal gate (~55 ms) and the settle window
+             * (~110 ms) to complete inside a scripted capture. */
+            for (int tick = 0; tick < 12; ++tick) {
+                app_dir_tick(app);
+                capture_game_pump(app, 1, NULL);
+            }
+            if (tap) {
+                app_handle_pad(app, pad, false);
+                host_flush_input();
+                capture_game_pump(app, 6, NULL);
+            }
+            continue;
+        }
         if (!key) continue;
         host_send_key(key, true);
         host_flush_input();
@@ -1745,7 +1977,9 @@ int main(int argc, char *argv[])
     app.dirty = false;
 
     while (app.running) {
-        app_tick_maintenance(&app);
+        if (app.host_started && app.logic.screen == APP_SCREEN_RUNNING && app.logic.overlay == OVERLAY_NONE)
+        app_dir_tick(&app);
+    app_tick_maintenance(&app);
         if (app.dirty) {
             render_scene(&app);
             app.dirty = false;

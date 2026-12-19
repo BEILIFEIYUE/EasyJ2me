@@ -25,6 +25,29 @@
   integer 2x–6x clamp to the largest fitting scale, output never overflows the screen.  The logical
   UI is 640x480 scaled by `min(w/640, h/480)`.
 
+## 8-way D-pad / stick synthesis (2024 update)
+
+J2ME exposes only four direction key codes, so an eighth direction is "the two
+matching keys held at once".  `src/main.c` merges the physical D-pad and the
+left stick into one logical 4-way set (`app_set_dir_request`) and sends keys
+through `app_apply_dir_state` / `logic_direction_keys`:
+
+- Opposite directions keep the newest press (`logic_direction_keys`).
+- A press that arrives while the other axis is already held for more than
+  `DIR_GATE_MS` waits one gate before committing, so a slightly late second
+  button still produces a clean diagonal instead of firing the first direction
+  alone.
+- If both axes stay held for `DIR_NO_DIAG_MS`, the pad switches to
+  "one direction at a time" (`dir_blocked`, `logic_direction_keys` keeps the
+  newest axis).  This rescues MIDlets that drop both keys when they see a
+  diagonal; a 4-way move is never lost.
+- The right stick stays available for the key mapping (no directions).
+- While an overlay (program menu, confirm dialog) is open, directions go to the
+  menu again; `app_release_all_sources` clears both the logical set and the keys.
+
+Scripted captures support the pad: `u`/`d`/`l`/`r` press, `x-` releases, so
+`--keys F,ur,u-,r-` holds Up+Right and sends `K + 38`, `K + 39` together.
+
 ## Protocol between the native front end and the Java host
 
 `src/host.c` starts `java -Xmx512m -cp <host.jar>:<api.jar> org.recompile.freej2me.EasyJ2meHost`

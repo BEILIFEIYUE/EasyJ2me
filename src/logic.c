@@ -275,6 +275,24 @@ int logic_effective_pad(int pad, bool swap_ab)
     return pad;
 }
 
+void logic_direction_keys(const DirectionState *state, const unsigned int order[4], bool out[4])
+{
+    for (int d = 0; d < 4; ++d) out[d] = state->committed[d];
+    if (out[0] && out[1]) out[order[0] > order[1] ? 1 : 0] = false;
+    if (out[2] && out[3]) out[order[2] > order[3] ? 2 : 3] = false;
+    if (state->blocked && (out[0] || out[1]) && (out[2] || out[3])) {
+        unsigned int newest_x = out[0] ? order[0] : 0;
+        if (out[1] && order[1] > newest_x) newest_x = order[1];
+        unsigned int newest_y = out[2] ? order[2] : 0;
+        if (out[3] && order[3] > newest_y) newest_y = order[3];
+        if (newest_y >= newest_x) {
+            out[0] = out[1] = false;
+        } else {
+            out[2] = out[3] = false;
+        }
+    }
+}
+
 int logic_sdl_ab_to_pad(bool sdl_button_a)
 {
     /* SDL south button == PAD_A on current Gizlet OS (east == PAD_B). */

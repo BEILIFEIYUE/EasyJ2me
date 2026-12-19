@@ -100,4 +100,18 @@ int logic_effective_pad(int pad, bool swap_ab);
  * as B.  Convert an SDL A/B face-button event to the Gizlet baseline. */
 int logic_sdl_ab_to_pad(bool sdl_button_a);
 
+/* 8-way direction synthesis: J2ME only knows four direction keys, so a
+ * diagonal sends the two matching keys.  This resolves a physical direction
+ * set into the keys a MIDlet should see, including the "only one direction at
+ * a time" fallback used when a MIDlet drops diagonals. */
+typedef struct DirectionState {
+    bool committed[4];   /* up, down, left, right pressed physically */
+    bool blocked;        /* MIDlet cannot take both axes at once */
+} DirectionState;
+
+/* Fills out[0..3] (up, down, left, right) with the directions to hold:
+ * orthogonals both pass, opposites keep the newest, and while `blocked` only
+ * the newest axis is kept. */
+void logic_direction_keys(const DirectionState *state, const unsigned int order[4], bool out[4]);
+
 #endif
