@@ -13,8 +13,13 @@
   that report the pre-update layout.
 - **Default key map** (`settings_reset_mappings`): Y=left softkey, A=right softkey, B=OK, X=0,
   D-pad=arrows, left stick=2/4/6/8, L3=5, L1=1, R1=3, L2=7, R2=9, right stick left/right=* and # (up/down unmapped).
-  Keys are JDK AWT key codes (FreeJ2ME's original input tables): Enter=0x0D for OK, arrows 0x26/0x28/
-  0x25/0x27, digits '0'..'9', Q/W softkeys, E/R for * and #.
+  Keys sent to the host are **J2ME key codes** (Canvas.KEY_NUM*), NOT AWT codes (v1.5.5 fix):
+  OK=53 (KEY_NUM5), up=50, down=56, left=52, right=54, digits '0'..'9' (48..57), '*'=42, '#'=35,
+  softkeys NOKIA_SOFT1=-6 / NOKIA_SOFT2=-7.  FreeJ2ME passes them straight to
+  Displayable.keyPressed()/Canvas.getGameAction(), whose tables only know these values - the old
+  AWT codes (0x26/0x0D/'q') made getGameAction() return 0 so games ignored D-pad/OK/softkeys.
+  `settings_target_keycode()` and logic.c's `target_key()` both return these; negative codes are
+  valid (`key != 0` checks, not `key >= 0`).
 - **No synthesized buttons.** Gameplay forwards exactly the targets of held physical inputs.  The
   host applies newest-press priority for opposite directions and re-presses an older held key when
   the newer one is released (`logic.c::recompute_program_targets`).

@@ -341,6 +341,11 @@ public class EasyJ2meHost
 			PlatformPlayer.pumpAudio();
 			return;
 		}
+		if (line.equals("D"))
+		{
+			dumpThreads();
+			return;
+		}
 		String[] parts = line.split("\\s+");
 		if (parts.length >= 3 && parts[0].equals("K"))
 		{
@@ -364,6 +369,25 @@ public class EasyJ2meHost
 				t.printStackTrace();
 			}
 		}
+	}
+
+	/** Diagnostic: dumps all Java thread stacks to stdout (= host.log) on "D". */
+	private static void dumpThreads()
+	{
+		try
+		{
+			java.util.Map<Thread, StackTraceElement[]> all = Thread.getAllStackTraces();
+			System.out.println("EASYDUMP begin threads=" + all.size());
+			for (java.util.Map.Entry<Thread, StackTraceElement[]> e : all.entrySet())
+			{
+				Thread th = e.getKey();
+				System.out.println("EASYTHREAD \"" + th.getName() + "\" state=" + th.getState() + " daemon=" + th.isDaemon());
+				for (StackTraceElement el : e.getValue()) System.out.println("    at " + el);
+			}
+			System.out.println("EASYDUMP end");
+			System.out.flush();
+		}
+		catch (Throwable t) { }
 	}
 
 	private static void writeFrame()

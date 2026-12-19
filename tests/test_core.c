@@ -71,9 +71,13 @@ static void test_settings_defaults_and_roundtrip(void)
     remove("test_settings.ini");
     CHECK(settings_frame_cap(FRAME_RATE_AUTO) == 0, "auto has no cap");
     CHECK(settings_frame_cap(FRAME_RATE_15) == 15, "15 fps cap");
-    CHECK(settings_target_keycode(J2ME_TARGET_OK) == 0x0D, "OK maps to Enter");
-    CHECK(settings_target_keycode(J2ME_TARGET_SOFTLEFT) == 'q', "left softkey maps to Q");
-    CHECK(settings_target_keycode(J2ME_TARGET_POUND) == 'r', "pound maps to R");
+    CHECK(settings_target_keycode(J2ME_TARGET_OK) == 53, "OK maps to J2ME KEY_NUM5 (53)");
+    CHECK(settings_target_keycode(J2ME_TARGET_SOFTLEFT) == -6, "left softkey maps to Nokia SOFT1 (-6)");
+    CHECK(settings_target_keycode(J2ME_TARGET_POUND) == 35, "pound maps to Canvas KEY_POUND (35)");
+    CHECK(settings_target_keycode(J2ME_TARGET_UP) == 50 && settings_target_keycode(J2ME_TARGET_DOWN) == 56 &&
+          settings_target_keycode(J2ME_TARGET_LEFT) == 52 && settings_target_keycode(J2ME_TARGET_RIGHT) == 54,
+          "d-pad maps to the J2ME KEY_NUM2/8/4/6 codes so getGameAction works");
+    CHECK(settings_target_keycode(J2ME_TARGET_STAR) == 42, "star maps to Canvas KEY_STAR (42)");
     CHECK(settings_target_keycode(J2ME_TARGET_NONE) == 0, "unmapped sends nothing");
 }
 
@@ -378,39 +382,39 @@ static void test_gameplay_keys_and_return_home(void)
 
     LogicEffects fx;
     logic_handle_button(&logic, PAD_DPAD_RIGHT, true, &fx);
-    CHECK(fx.count == 1 && fx.items[0].kind == LOGIC_EFFECT_J2ME_EVENT && fx.items[0].value == 0x27 && fx.items[0].pressed == 1,
+    CHECK(fx.count == 1 && fx.items[0].kind == LOGIC_EFFECT_J2ME_EVENT && fx.items[0].value == 54 && fx.items[0].pressed == 1,
           "D-pad right sends the Right arrow key");
     logic_handle_button(&logic, PAD_DPAD_RIGHT, false, &fx);
-    CHECK(fx.count == 1 && fx.items[0].value == 0x27 && fx.items[0].pressed == 0, "release sends the Right key up");
+    CHECK(fx.count == 1 && fx.items[0].value == 54 && fx.items[0].pressed == 0, "release sends the Right key up");
 
     logic_handle_button(&logic, PAD_B, true, &fx);
-    CHECK(fx.count == 1 && fx.items[0].value == 0x0D && fx.items[0].pressed == 1, "B sends the OK/Enter key");
+    CHECK(fx.count == 1 && fx.items[0].value == 53 && fx.items[0].pressed == 1, "B sends the OK/Enter key");
     logic_handle_button(&logic, PAD_B, false, &fx);
 
     /* Opposing directions: the newer press wins, and releasing it restores the older one. */
     logic_handle_button(&logic, PAD_DPAD_RIGHT, true, &fx);
-    CHECK(fx.count == 1 && fx.items[0].value == 0x27 && fx.items[0].pressed == 1, "Right is held again");
+    CHECK(fx.count == 1 && fx.items[0].value == 54 && fx.items[0].pressed == 1, "Right is held again");
     logic_handle_button(&logic, PAD_DPAD_LEFT, true, &fx);
     CHECK(fx.count >= 2, "pressing Left while Right is held releases one and presses the other");
     int released_right = 0, pressed_left = 0;
     for (int i = 0; i < fx.count; ++i) {
-        if (fx.items[i].value == 0x27 && fx.items[i].pressed == 0) released_right = 1;
-        if (fx.items[i].value == 0x25 && fx.items[i].pressed == 1) pressed_left = 1;
+        if (fx.items[i].value == 54 && fx.items[i].pressed == 0) released_right = 1;
+        if (fx.items[i].value == 52 && fx.items[i].pressed == 1) pressed_left = 1;
     }
     CHECK(released_right && pressed_left, "opposite direction releases Right and presses Left");
     logic_handle_button(&logic, PAD_DPAD_LEFT, false, &fx);
     for (int i = 0; i < fx.count; ++i) {
-        if (fx.items[i].value == 0x27 && fx.items[i].pressed == 1) released_right = 2;
-        if (fx.items[i].value == 0x25 && fx.items[i].pressed == 0) pressed_left = 2;
+        if (fx.items[i].value == 54 && fx.items[i].pressed == 1) released_right = 2;
+        if (fx.items[i].value == 52 && fx.items[i].pressed == 0) pressed_left = 2;
     }
     CHECK(released_right == 2 && pressed_left == 2, "releasing Left restores the held Right key and releases Left");
 
     /* Orthogonal directions stay simultaneous (Down was pressed first, Right second). */
     logic_handle_button(&logic, PAD_DPAD_RIGHT, false, &fx);
     logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
-    CHECK(fx.count == 1 && fx.items[0].value == 0x28 && fx.items[0].pressed == 1, "Down is pressed alone first");
+    CHECK(fx.count == 1 && fx.items[0].value == 56 && fx.items[0].pressed == 1, "Down is pressed alone first");
     logic_handle_button(&logic, PAD_DPAD_RIGHT, true, &fx);
-    CHECK(fx.count == 1 && fx.items[0].value == 0x27 && fx.items[0].pressed == 1,
+    CHECK(fx.count == 1 && fx.items[0].value == 54 && fx.items[0].pressed == 1,
           "Right is pressed while Down stays held, with no synthesized key");
     logic_handle_button(&logic, PAD_DPAD_RIGHT, false, &fx);
     /* The game only remembered Right, so the held Down is re-pressed when Right
@@ -418,7 +422,7 @@ static void test_gameplay_keys_and_return_home(void)
     CHECK(fx.count == 2 && fx.items[0].kind == LOGIC_EFFECT_J2ME_EVENT,
           "releasing Right keeps Down active (re-pressed after the release)");
     logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
-    CHECK(fx.count == 1 && fx.items[0].value == 0x28 && fx.items[0].pressed == 0, "releasing Down ends the direction");
+    CHECK(fx.count == 1 && fx.items[0].value == 56 && fx.items[0].pressed == 0, "releasing Down ends the direction");
 
     /* SELECT releases held keys and opens the menu while the game keeps running. */
     logic_handle_button(&logic, PAD_B, true, &fx);
@@ -426,7 +430,7 @@ static void test_gameplay_keys_and_return_home(void)
     CHECK(logic.overlay == OVERLAY_ROOT_MENU, "SELECT opens the menu over the running game");
     int released_ok = 0;
     for (int i = 0; i < fx.count; ++i) {
-        if (fx.items[i].kind == LOGIC_EFFECT_J2ME_EVENT && fx.items[i].value == 0x0D && fx.items[i].pressed == 0) released_ok = 1;
+        if (fx.items[i].kind == LOGIC_EFFECT_J2ME_EVENT && fx.items[i].value == 53 && fx.items[i].pressed == 0) released_ok = 1;
     }
     CHECK(released_ok, "opening the menu releases a held game key");
     logic_handle_button(&logic, PAD_SELECT, false, &fx);

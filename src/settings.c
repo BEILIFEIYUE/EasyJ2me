@@ -304,14 +304,23 @@ void settings_set_mapping(Settings *settings, int source, int target)
  * E/R are * and #. */
 int settings_target_keycode(int target)
 {
+    /* FreeJ2ME hands these values straight to Displayable.keyPressed() /
+     * Canvas.getGameAction(), i.e. they must be J2ME key codes, NOT AWT
+     * virtual-key codes:
+     *   KEY_NUM2=50(up) KEY_NUM8=56(down) KEY_NUM4=52(left) KEY_NUM6=54(right)
+     *   KEY_NUM5=53(fire/OK) KEY_STAR=42 KEY_POUND=35
+     *   Nokia soft keys NOKIA_SOFT1=-6 / NOKIA_SOFT2=-7
+     * (Until v1.5.5 this returned AWT codes such as 0x26/0x0D/'q', which is
+     * why games using getGameAction() or KEY_NUM constants ignored the D-pad,
+     * OK and the soft keys.) */
     switch (target) {
-        case J2ME_TARGET_SOFTLEFT: return 'q';
-        case J2ME_TARGET_SOFTRIGHT: return 'w';
-        case J2ME_TARGET_OK: return 0x0D;
-        case J2ME_TARGET_UP: return 0x26;
-        case J2ME_TARGET_DOWN: return 0x28;
-        case J2ME_TARGET_LEFT: return 0x25;
-        case J2ME_TARGET_RIGHT: return 0x27;
+        case J2ME_TARGET_SOFTLEFT: return -6;
+        case J2ME_TARGET_SOFTRIGHT: return -7;
+        case J2ME_TARGET_OK: return 53;
+        case J2ME_TARGET_UP: return 50;
+        case J2ME_TARGET_DOWN: return 56;
+        case J2ME_TARGET_LEFT: return 52;
+        case J2ME_TARGET_RIGHT: return 54;
         case J2ME_TARGET_KEY_0: return '0';
         case J2ME_TARGET_KEY_1: return '1';
         case J2ME_TARGET_KEY_2: return '2';
@@ -322,8 +331,8 @@ int settings_target_keycode(int target)
         case J2ME_TARGET_KEY_7: return '7';
         case J2ME_TARGET_KEY_8: return '8';
         case J2ME_TARGET_KEY_9: return '9';
-        case J2ME_TARGET_STAR: return 'e';
-        case J2ME_TARGET_POUND: return 'r';
+        case J2ME_TARGET_STAR: return 42;
+        case J2ME_TARGET_POUND: return 35;
         default: return 0;
     }
 }

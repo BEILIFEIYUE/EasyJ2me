@@ -3,37 +3,11 @@
 #include <stdio.h>
 #include <string.h>
 
-/* JDK AWT key codes for J2ME directions (FreeJ2ME's motion map, keypad map
- * and VK codes all accept these). */
-enum {
-    LOGIC_VK_UP = 0x26,
-    LOGIC_VK_DOWN = 0x28,
-    LOGIC_VK_LEFT = 0x25,
-    LOGIC_VK_RIGHT = 0x27,
-    LOGIC_VK_ENTER = 0x0D
-};
-
-static const int target_to_key[J2ME_TARGET_COUNT] = {
-    [J2ME_TARGET_SOFTLEFT] = 'q',
-    [J2ME_TARGET_SOFTRIGHT] = 'w',
-    [J2ME_TARGET_OK] = LOGIC_VK_ENTER,
-    [J2ME_TARGET_UP] = LOGIC_VK_UP,
-    [J2ME_TARGET_DOWN] = LOGIC_VK_DOWN,
-    [J2ME_TARGET_LEFT] = LOGIC_VK_LEFT,
-    [J2ME_TARGET_RIGHT] = LOGIC_VK_RIGHT,
-    [J2ME_TARGET_KEY_0] = '0',
-    [J2ME_TARGET_KEY_1] = '1',
-    [J2ME_TARGET_KEY_2] = '2',
-    [J2ME_TARGET_KEY_3] = '3',
-    [J2ME_TARGET_KEY_4] = '4',
-    [J2ME_TARGET_KEY_5] = '5',
-    [J2ME_TARGET_KEY_6] = '6',
-    [J2ME_TARGET_KEY_7] = '7',
-    [J2ME_TARGET_KEY_8] = '8',
-    [J2ME_TARGET_KEY_9] = '9',
-    [J2ME_TARGET_STAR] = 'e',
-    [J2ME_TARGET_POUND] = 'r',
-};
+static int target_key(int target)
+{
+    if (target < 0 || target >= J2ME_TARGET_COUNT) return 0;
+    return settings_target_keycode(target);
+}
 
 static void add_effect(LogicEffects *effects, LogicEffectKind kind, int value, int pressed)
 {
@@ -52,18 +26,12 @@ static int wrap_index(int value, int count)
     return value;
 }
 
-static int target_key(int target)
-{
-    if (target < 0 || target >= J2ME_TARGET_COUNT) return -1;
-    return target_to_key[target];
-}
-
 static void release_all_keys(AppLogic *logic, LogicEffects *effects)
 {
     for (int target = 0; target < J2ME_TARGET_COUNT; ++target) {
         if (logic->target_refs[target] > 0) {
             int key = target_key(target);
-            if (key >= 0 && effects) add_effect(effects, LOGIC_EFFECT_J2ME_EVENT, key, 0);
+            if (key != 0 && effects) add_effect(effects, LOGIC_EFFECT_J2ME_EVENT, key, 0);
         }
         logic->target_refs[target] = 0;
     }
@@ -146,7 +114,7 @@ static void recompute_program_targets(AppLogic *logic, LogicEffects *effects, bo
     for (int target = 0; target < J2ME_TARGET_COUNT; ++target) {
         if (logic->target_refs[target] > 0 && next_refs[target] == 0) {
             int key = target_key(target);
-            if (key >= 0) add_effect(effects, LOGIC_EFFECT_J2ME_EVENT, key, 0);
+            if (key != 0) add_effect(effects, LOGIC_EFFECT_J2ME_EVENT, key, 0);
             deactivated = true;
             if (logic->target_order[target] > deactivated_order) deactivated_order = logic->target_order[target];
         }
@@ -183,7 +151,7 @@ static void recompute_program_targets(AppLogic *logic, LogicEffects *effects, bo
         if (pick < 0) break;
         emitted[pick] = true;
         int key = target_key(pick);
-        if (key >= 0) add_effect(effects, LOGIC_EFFECT_J2ME_EVENT, key, 1);
+        if (key != 0) add_effect(effects, LOGIC_EFFECT_J2ME_EVENT, key, 1);
     }
     for (int target = 0; target < J2ME_TARGET_COUNT; ++target) {
         logic->target_refs[target] = next_refs[target];

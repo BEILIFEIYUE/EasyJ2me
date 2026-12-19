@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.4"
+#define EASYJ2ME_VERSION "1.5.5"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -123,6 +123,8 @@ typedef struct App {
     Uint64 key_ack_deadline;
     int key_ack_key;
     int key_ack_base;
+    bool debug_dump_pending;
+    Uint64 debug_dump_deadline;
     bool runtime_available;
     bool about_overlay;
     char runtime_error[512];
@@ -2103,6 +2105,11 @@ static void prepare_capture_scenario(App *app)
             app_handle_pad(app, PAD_SELECT, true);
             app_handle_pad(app, PAD_SELECT, false);
         }
+    } else if (strcmp(scenario, "gametime") == 0) {
+        if (app->programs.count > 0) {
+            app->logic.program_focus = 0;
+            app_start_program(app, 0);
+        }
     } else if (strcmp(scenario, "game") == 0) {
         if (app->programs.count > 0) {
             app->logic.program_focus = 0;
@@ -2224,8 +2231,33 @@ static bool parse_size(const char *text, int *width, int *height)
     return true;
 }
 
+static void app_dump_debug_log(App *app)
+{
+    char from[1300];
+    snprintf(from, sizeof(from), "%s/host.log", host_media_dir());
+    char to[MAX_PATH_LEN];
+    join_path(to, sizeof(to), app->data_root, "easyj2me-debug.log");
+    FILE *in = fopen(from, "rb");
+    if (in) {
+        FILE *out = fopen(to, "wb");
+        if (out) {
+            char buffer[8192];
+            size_t n;
+            while ((n = fread(buffer, 1, sizeof(buffer), in)) > 0) fwrite(buffer, 1, n, out);
+            fclose(out);
+        }
+        fclose(in);
+    }
+    app_set_toast(app, "调试信息已保存到 easyj2me-debug.log", 4000);
+    app->dirty = true;
+}
+
 static void app_tick_maintenance(App *app)
 {
+    if (app->debug_dump_pending && SDL_GetTicks64() >= app->debug_dump_deadline) {
+        app->debug_dump_pending = false;
+        app_dump_debug_log(app);
+    }
     if (app->key_ack_pending) {
         int acked = host_log_count("EASYKEY ");
         if (acked > app->key_ack_base) {
@@ -2235,6 +2267,11 @@ static void app_tick_maintenance(App *app)
                      (unsigned long long)app->frames_taken, host_log_count("EASYFRAME "));
             app_set_toast(app, message, 1500);
             app->dirty = true;
+            /* Ask the JVM for a thread dump; a second later copy host.log to
+             * the J2ME folder (the TF card the player can read on a PC). */
+            host_request_debug_dump();
+            app->debug_dump_pending = true;
+            app->debug_dump_deadline = SDL_GetTicks64() + 1500;
         } else if (host_log_count("input error") > 0) {
             app->key_ack_pending = false;
             char tail[300];
@@ -2533,6 +2570,19 @@ int main(int argc, char *argv[])
             host_clear_all(&app);
         }
         if (strcmp(app.scenario, "game") == 0) capture_game_script(&app, capture_keys);
+        if (strcmp(app.scenario, "gametime") == 0) {
+            /* diagnostic: play the scripted keys, then snapshot the raw LCD
+             * every ~0.5 s to see whether the game content still changes. */
+            capture_game_script(&app, capture_keys);
+            for (int t = 0; t < 6; ++t) {
+                char fpath[MAX_PATH_LEN];
+                snprintf(fpath, sizeof(fpath), "%s/gametime_%d.raw", app.capture_dir, t);
+                size_t bytes = (size_t)app.lcd_width * (size_t)app.lcd_height * 2;
+                FILE *rf = fopen(fpath, "wb");
+                if (rf) { fwrite(app.lcd_pixels, 1, bytes, rf); fclose(rf); }
+                capture_game_pump(&app, 30, NULL);
+            }
+        }
         app.dirty = true;
         render_scene(&app);
         render_scene(&app);

@@ -842,6 +842,11 @@ bool host_send_key(int keycode, bool press)
     return ok;
 }
 
+void host_request_debug_dump(void)
+{
+    host_append_input("D");
+}
+
 void host_flush_input(void)
 {
     if (g_host.input_fd < 0) return;

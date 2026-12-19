@@ -71,6 +71,9 @@ const char *host_input_error(void);
 /* Counts occurrences of needle in host.log (diagnostics). */
 int host_log_count(const char *needle);
 
+/* Asks the Java host for a thread dump (writes the "D" command). */
+void host_request_debug_dump(void);
+
 /* Tail of the Java host log for error reporting (single line). */
 void host_log_tail(char *out, size_t out_size);
 
