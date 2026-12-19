@@ -28,7 +28,7 @@
 with the working directory set to `<save_dir>/session` and stdout on a pipe.  The launcher is found
 in this order: `EASYJ2ME_JAVA`, `JAVA_HOME/bin/java`, `GIZLET_TOOLSET_*` mounts, `PATH` (the shared
 `github.com/gizlet/runtime-java` exports `bin/java`), then `<app_dir>/runtime/jre` for development.
-On the device the host jars come from the mounted `payload.sqfs` (read-only), while the game library
+On the device the host jars ship inside the `.gzl` (`runtime/bin`), while the game library
 lives in the writable save directory: `/home/j2me` if it exists and is writable, else
 `<save_dir>/j2me`.  `apps/j2me/BeanSaga.jar` ships in the package as the default library seed.
 
@@ -51,7 +51,7 @@ lives in the writable save directory: `/home/j2me` if it exists and is writable,
 ## Packaging
 
 - `gizlet.toml`: `id = "dev.easyj2me"`, `hosted = "gizlet.io/beilifeiyue/easyj2me"`,
-  `runner = "github.com/gizlet/runtime-java"`, `runtimes = ["github.com/gizlet/runtime-java"]`,
+  `runtimes = ["github.com/gizlet/runtime-java"]` (no `runner`; Gizlet OS mounts the shared JRE),
   `entry = "bin/easy-j2me"`, `category = "game"`,
   `subcategories = ["emulator"]`.
 - `scripts/dev.py package` builds the aarch64 binary (`zig cc -target aarch64-linux-gnu.2.36`, only
@@ -59,7 +59,7 @@ lives in the writable save directory: `/home/j2me` if it exists and is writable,
   (`runtime/easyj2me-host.jar`, `runtime/j2me-cli.jar`), and writes
   `dist/dev.easyj2me-<version>-aarch64-unknown-linux-gnu-lite.gzl`.  The manifest is Schema 3 with
   `runtimes` but no `runner`/`payload`: Gizlet OS mounts the shared Java runtime for us.
-- The `.gzl` zip must not contain symlinks; all payload files are regular files inside `payload.sqfs`.
+- The `.gzl` zip must not contain symlinks; all files are regular files inside the zip.
   `check-project.py` must report 0 errors before publishing; `scripts/dev.sh` is the documented entry.
 
 ## Hosting and publishing
