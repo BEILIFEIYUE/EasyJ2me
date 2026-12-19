@@ -38,6 +38,9 @@ typedef struct J2meUi {
     void *texts;                 /* cache list */
     int text_count;
     void *app_icon;              /* SDL_Texture* */
+    void *bg_cache;              /* SDL_Texture* cached background for (width,height) - v1.5.19 */
+    int bg_cache_width;
+    int bg_cache_height;
 } J2meUi;
 
 typedef enum DirectoryEntryKind {

@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.18"
+#define EASYJ2ME_VERSION "1.5.19"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -1097,7 +1097,6 @@ static int key_to_pad(SDL_Keycode key)
 }
 
 static void app_send_source(App *app, int source, bool pressed);
-static void app_key_probe_toast(App *app, int key, bool sent);
 static bool app_source_is_direction(int source);
 static void app_set_dir_request(App *app, int source, bool pressed);
 static void app_send_dir_key(App *app, int dir, bool pressed);
@@ -1309,10 +1308,7 @@ static void app_send_source(App *app, int source, bool pressed)
         int key = target == J2ME_TARGET_NONE ? 0 : settings_target_keycode(app_cur_settings(app), target);
         app->source_down[source] = true;
         app->source_key[source] = key;
-        if (key) {
-            bool ksent = host_send_key(key, true);
-            app_key_probe_toast(app, key, ksent);
-        }
+        if (key) host_send_key(key, true);
     } else {
         if (!app->source_down[source]) return;
         int key = app->source_key[source];
@@ -1377,10 +1373,7 @@ static void app_send_dir_key(App *app, int dir, bool pressed)
     int target = app_dir_target(app, dir);
     if (target == J2ME_TARGET_NONE) return;
     int key = settings_target_keycode(app_cur_settings(app), target);
-    if (key && app->host_started) {
-        bool ksent = host_send_key(key, pressed);
-        if (pressed) app_key_probe_toast(app, key, ksent);
-    }
+    if (key && app->host_started) host_send_key(key, pressed);
 }
 
 /* Re-emits the direction keys currently pressed (after a mapping change). */
@@ -1610,26 +1603,13 @@ static void app_directory_fill(App *app)
     logic_set_directory_count(&app->logic, b->count);
 }
 
-/* TEMPORARY probe (v1.5.11): shows the exact J2ME key code each physical
- * button produced, so the player can tell us what is really sent. */
-static void app_key_probe_toast(App *app, int key, bool sent)
-{
-    char message[96];
-    if (sent) snprintf(message, sizeof(message), "键码 %d", key);
-    else snprintf(message, sizeof(message), "键码 %d 发送失败", key);
-    app_set_toast(app, message, 900);
-}
-
 static void app_execute_effects(App *app, LogicEffects *effects)
 {
     for (int i = 0; i < effects->count; ++i) {
         const LogicEffect *effect = &effects->items[i];
         switch (effect->kind) {
             case LOGIC_EFFECT_J2ME_EVENT:
-                if (app->host_started) {
-                    bool ksent = host_send_key(effect->value, effect->pressed != 0);
-                    if (effect->pressed) app_key_probe_toast(app, effect->value, ksent);
-                }
+                if (app->host_started) host_send_key(effect->value, effect->pressed != 0);
                 break;
             case LOGIC_EFFECT_SAVE_SETTINGS:
                 if (app->editing_profile >= 0) {
@@ -2338,7 +2318,10 @@ static void app_tick_maintenance(App *app)
             return;
         }
         app_take_frame(app);
-        host_pump_audio();
+        /* v1.5.19: no host_pump_audio() ("P" write) here any more.  The Java
+         * hostLoop calls PlatformPlayer.pumpAudio() itself every iteration, so
+         * the 1 ms native tick was only adding a write system call + input
+         * parsing churn ~400 times a second. */
         /* A MIDlet that throws is reported as {"ok":false,"error":...} but the
          * Java process keeps running (its main thread sleeps), so the screen
          * would freeze on the last frame.  Poll the status a couple of times

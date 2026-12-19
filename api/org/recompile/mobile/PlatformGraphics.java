@@ -38,6 +38,30 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 
 	protected int strokeStyle = SOLID;
 
+	/* v1.5.19: scratch buffers for the pixel-array draw calls.  drawRGB and
+	 * drawPixels used to allocate a fresh BufferedImage (and new int[]) on
+	 * every call - hot GC work on the handheld. */
+	private BufferedImage scratchImage;
+	private int[] scratchIntBuffer;
+
+	private BufferedImage scratchImage(int w, int h)
+	{
+		BufferedImage img = scratchImage;
+		if (img == null || img.getWidth() != w || img.getHeight() != h)
+		{
+			img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+			scratchImage = img;
+		}
+		return img;
+	}
+
+	private int[] scratchInts(int n)
+	{
+		if (scratchIntBuffer == null || scratchIntBuffer.length < n)
+			scratchIntBuffer = new int[n];
+		return scratchIntBuffer;
+	}
+
 	protected Font font = Font.getFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_MEDIUM);
 
 	public PlatformGraphics platformGraphics;
@@ -199,7 +223,51 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 		// called by MobilePlatform.flushGraphics/repaint
 		try
 		{
-			BufferedImage sub = image.platformImage.getCanvas().getSubimage(x, y, width, height);
+			BufferedImage src = image.platformImage.getCanvas();
+			// v1.5.19: fast path.  When the graphics state is untranslated and
+			// unclipped and the source rectangle is fully opaque, a plain row
+			// arraycopy produces exactly what the SrcOver drawImage below would;
+			// it avoids Java2D's per-pixel blit loop for the full-screen copy
+			// every repaint does.  Semi-transparent sources still go through
+			// drawImage so blending stays correct.
+			if (translateX == 0 && translateY == 0
+					&& clipX <= 0 && clipY <= 0
+					&& clipWidth >= canvas.getWidth() && clipHeight >= canvas.getHeight()
+					&& x >= 0 && y >= 0 && width > 0 && height > 0
+					&& x + width <= src.getWidth() && y + height <= src.getHeight()
+					&& x + width <= canvas.getWidth() && y + height <= canvas.getHeight()
+					&& src.getType() == BufferedImage.TYPE_INT_ARGB
+					&& canvas.getType() == BufferedImage.TYPE_INT_ARGB)
+			{
+				java.awt.image.DataBuffer sdb = src.getRaster().getDataBuffer();
+				java.awt.image.DataBuffer ddb = canvas.getRaster().getDataBuffer();
+				if (sdb instanceof java.awt.image.DataBufferInt && ddb instanceof java.awt.image.DataBufferInt)
+				{
+					int[] s = ((java.awt.image.DataBufferInt) sdb).getData();
+					int[] d = ((java.awt.image.DataBufferInt) ddb).getData();
+					int sscan = src.getRaster().getSampleModel().getWidth();
+					int dscan = canvas.getRaster().getSampleModel().getWidth();
+					if (sscan >= src.getWidth() && dscan >= canvas.getWidth())
+					{
+						boolean opaque = true;
+						for (int row = 0; row < height && opaque; row++)
+						{
+							int p = (y + row) * sscan + x;
+							for (int col = 0; col < width; col++)
+							{
+								if ((s[p + col] >>> 24) != 0xFF) { opaque = false; break; }
+							}
+						}
+						if (opaque)
+						{
+							for (int row = 0; row < height; row++)
+								System.arraycopy(s, (y + row) * sscan + x, d, (y + row) * dscan + x, width);
+							return;
+						}
+					}
+				}
+			}
+			BufferedImage sub = src.getSubimage(x, y, width, height);
 			gc.drawImage(sub, x, y, null);
 		}
 		catch (Exception e)
@@ -246,8 +314,8 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 		}
 		// Copy from new image.  This avoids some problems with games that don't
 		// properly adapt to different display sizes.
-		BufferedImage temp = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-		temp.setRGB(0, 0, width, height, rgbData, offset, scanlength);	
+		BufferedImage temp = scratchImage(width, height);
+		temp.setRGB(0, 0, width, height, rgbData, offset, scanlength);
 		gc.drawImage(temp, x, y, null);
 	}
 
@@ -423,7 +491,7 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 		switch(format)
 		{
 			case -1: // TYPE_BYTE_1_GRAY_VERTICAL // used by Monkiki's Castles
-				data = new int[width*height];
+				data = scratchInts(width*height);
 				int ods = offset / scanlength;
 				int oms = offset % scanlength;
 				int b = ods % 8; //Bit offset in a byte
@@ -441,13 +509,13 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 					if(b>7) b=0;
 				}
 
-				temp = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+				temp = scratchImage(width, height);
 				temp.setRGB(0, 0, width, height, data, 0, width);
 				gc.drawImage(manipulateImage(temp, manipulation), x, y, null);
 			break;
 
 			case 1: // TYPE_BYTE_1_GRAY // used by Monkiki's Castles
-				data = new int[pixels.length*8];
+				data = scratchInts(pixels.length*8);
 
 				for(int i=(offset/8); i<pixels.length; i++)
 				{
@@ -458,7 +526,7 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 						data[(i*8)+(7-j)] = Type1[c];
 					}
 				}
-				temp = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+				temp = scratchImage(width, height);
 				temp.setRGB(0, 0, width, height, data, 0, scanlength);
 				gc.drawImage(manipulateImage(temp, manipulation), x, y, null);
 			break;
@@ -470,7 +538,7 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	public void drawPixels(int[] pixels, boolean transparency, int offset, int scanlength, int x, int y, int width, int height, int manipulation, int format)
 	{
 		//System.out.println("drawPixels B "+format+" "+transparency); // Found In Use
-		BufferedImage temp = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+		BufferedImage temp = scratchImage(width, height);
 		temp.setRGB(0, 0, width, height, pixels, offset, scanlength);
 		BufferedImage temp2 = manipulateImage(temp, manipulation);
 		gc.drawImage(temp2, x, y, null);
@@ -479,14 +547,14 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	public void drawPixels(short[] pixels, boolean transparency, int offset, int scanlength, int x, int y, int width, int height, int manipulation, int format)
 	{
 		//System.out.println("drawPixels C "+format+" "+transparency); // Found In Use
-		int[] data = new int[pixels.length];
+		int[] data = scratchInts(pixels.length);
 		for(int i=0; i<pixels.length; i++)
 		{
 			data[i] = pixelToColor(pixels[i], format);
 			if(!transparency) { data[i] &=0x00FFFFFF; }
 		}
 
-		BufferedImage temp = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+		BufferedImage temp = scratchImage(width, height);
 		temp.setRGB(0, 0, width, height, data, offset, scanlength);
 		gc.drawImage(manipulateImage(temp, manipulation), x, y, null);
 	}

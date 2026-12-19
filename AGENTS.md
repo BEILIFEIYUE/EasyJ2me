@@ -272,3 +272,22 @@ first release; do not promote to stable without the player's approval.  Never co
   down -6, left -2, right -5, fire -20, soft -21/-22 (J2ME Loader layouts).  mapping_version<5 migrates
   phone=PHONE_GENERAL; save writes mapping_version=5.  phone overlay back to 3 rows (86px).  Tests assert
   each phone model's codes.  Preview: phone capture shows 手机机型=通用; 剑齿虎 up -> 键码 -1 works.
+
+- v1.5.19 perf pass 1 (audit follow-up):
+  * ui: the background (32 gradient bands + 3 ui_circle rows + dot grid ~1500-2100 SDL_RenderFillRect per frame)
+    is now rendered once into a target SDL_Texture (J2meUi.bg_cache/bg_cache_width/bg_cache_height) by
+    render_background(); render_background_draw() keeps the old code (also the fallback when SDL_SetRenderTarget
+    fails).  Destroyed in ui_shutdown; rebuilt on window size change.
+  * removed the temporary v1.5.11 probe toast (app_key_probe_toast) and the Java EASYKEY print (v1.5.12).
+  * host.c: host_send_key() no longer fsync()s after every write, host_flush_input() is a no-op (write() is visible
+    through the page cache; the double fsync per key only added latency).
+  * main.c app_tick_maintenance: removed the per-1ms-tick host_pump_audio() 'P' write (Java hostLoop already pumps
+    audio each iteration).  capture_game_pump/script still call it (harmless).
+  * PlatformGraphics: scratchImage/scratchInts reuse for drawRGB, drawPixels(int[]/short[]/byte[]) and
+    manipulateImage result (was new BufferedImage/new int[] per call).  flushGraphics: fast path when untranslated,
+    unclipped, both TYPE_INT_ARGB and the source rect is fully opaque -> row System.arraycopy (else old
+    getSubimage+drawImage path keeps alpha blending correct).
+  * EasyJ2meHost.writeFrame: rgb565 = ((p>>8)&0xF800)|((p>>5)&0x07E0)|((p>>>3)&0x001F).
+  Measurements (preview, 帝王三国, 14 s steady, pinned core, preview+java CPU time): base v1.5.18 3.58-3.81 s,
+  new 2.89-3.06 s (~20% less CPU); fps unchanged ~27 (game-paced). hogs=9 runs are very noisy.
+  'EASYBG cache built' temp print confirmed SDL render target works in the preview (software) renderer.

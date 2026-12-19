@@ -668,7 +668,7 @@ static const char *text_zh_or_en(bool english, const char *zh, const char *en)
     return english ? en : zh;
 }
 
-static void render_background(J2meUi *ui)
+static void render_background_draw(J2meUi *ui)
 {
     SDL_SetRenderDrawBlendMode((SDL_Renderer *)ui->renderer, SDL_BLENDMODE_BLEND);
     int bands = 32;
@@ -688,6 +688,51 @@ static void render_background(J2meUi *ui)
             ui_rect(ui, dx, dy, 1.6f, 1.6f, color_rgba(132, 164, 204, 17));
         }
     }
+}
+
+/* v1.5.19: the background (32 gradient bands + 3 row-by-row circles + a dot
+ * grid = roughly 1500-2100 SDL_RenderFillRect calls) used to be redrawn on
+ * every presented game frame.  Render it ONCE into a target texture of the
+ * window size and just SDL_RenderCopy it afterwards.  If the renderer cannot
+ * do render targets (very old / strange drivers) fall back to drawing it
+ * directly as before. */
+static void render_background(J2meUi *ui)
+{
+    SDL_Renderer *r = (SDL_Renderer *)ui->renderer;
+    if (!r || ui->width <= 0 || ui->height <= 0) {
+        render_background_draw(ui);
+        return;
+    }
+    if (ui->bg_cache && (ui->bg_cache_width != ui->width || ui->bg_cache_height != ui->height)) {
+        SDL_DestroyTexture((SDL_Texture *)ui->bg_cache);
+        ui->bg_cache = NULL;
+    }
+    if (!ui->bg_cache) {
+        SDL_Texture *tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET,
+                                             ui->width, ui->height);
+        if (tex) {
+            SDL_Texture *prev = SDL_GetRenderTarget(r);
+            if (SDL_SetRenderTarget(r, tex) == 0) {
+                SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
+                SDL_RenderClear(r);
+                render_background_draw(ui);
+                SDL_SetRenderTarget(r, prev);
+                SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
+                ui->bg_cache = tex;
+                ui->bg_cache_width = ui->width;
+                ui->bg_cache_height = ui->height;
+            } else {
+                SDL_DestroyTexture(tex);
+                SDL_SetRenderTarget(r, prev);
+            }
+        }
+    }
+    if (ui->bg_cache) {
+        SDL_SetTextureBlendMode((SDL_Texture *)ui->bg_cache, SDL_BLENDMODE_NONE);
+        SDL_RenderCopy(r, (SDL_Texture *)ui->bg_cache, NULL, NULL);
+        return;
+    }
+    render_background_draw(ui);
 }
 
 /* The EasyJ2me mark, a vector echo of the hand-made Store icon: an orange
@@ -1718,6 +1763,10 @@ void ui_shutdown(J2meUi *ui)
     if (ui->app_icon) {
         SDL_DestroyTexture((SDL_Texture *)ui->app_icon);
         ui->app_icon = NULL;
+    }
+    if (ui->bg_cache) {
+        SDL_DestroyTexture((SDL_Texture *)ui->bg_cache);
+        ui->bg_cache = NULL;
     }
     ui_clear_text_cache(ui);
     free(g_font.data);

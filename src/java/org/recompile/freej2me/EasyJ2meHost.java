@@ -494,12 +494,6 @@ public class EasyJ2meHost
 				if (platform == null || Mobile.getDisplay() == null || Mobile.getDisplay().getCurrent() == null) return;
 				if (press) platform.keyPressed(key);
 				else platform.keyReleased(key);
-				try
-				{
-					javax.microedition.lcdui.Displayable cur = Mobile.getDisplay().getCurrent();
-					System.out.println("EASYKEY " + (press ? "+" : "-") + " " + key + " -> " + (cur == null ? "null" : cur.getClass().getName()));
-				}
-				catch (Throwable t2) { }
 			}
 			catch (Throwable t)
 			{
@@ -550,13 +544,13 @@ public class EasyJ2meHost
 			}
 			byte[] rows = frameBytes565;
 			int o = 0;
-			for (int i = 0; i < w * h; i++)
+			int n = w * h;
+			// v1.5.19: the same RGB565 result without the three temporary
+			// channels: bits 23..16 -> 15..11, 15..8 -> 10..5, 7..0 -> 4..0.
+			for (int i = 0; i < n; i++)
 			{
 				int pixel = line[i];
-				int r = (pixel >> 16) & 0xFF;
-				int g = (pixel >> 8) & 0xFF;
-				int b = pixel & 0xFF;
-				int rgb565 = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+				int rgb565 = ((pixel >> 8) & 0xF800) | ((pixel >> 5) & 0x07E0) | ((pixel >>> 3) & 0x001F);
 				rows[o++] = (byte)(rgb565 & 0xFF);
 				rows[o++] = (byte)((rgb565 >> 8) & 0xFF);
 			}

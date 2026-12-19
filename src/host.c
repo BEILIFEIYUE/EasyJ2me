@@ -808,25 +808,16 @@ bool host_send_key(int keycode, bool press)
 {
     char line[64];
     snprintf(line, sizeof(line), "K %c %d", press ? '+' : '-', keycode);
-    bool ok = host_append_input(line);
-    if (g_host.input_fd >= 0) {
-#ifdef _WIN32
-        _commit(g_host.input_fd);
-#else
-        fsync(g_host.input_fd);
-#endif
-    }
-    return ok;
+    /* v1.5.19: write() already made the line visible to the Java reader through
+     * the page cache; the fsync() after every press and release only added
+     * storage latency to input handling. */
+    return host_append_input(line);
 }
 
 void host_flush_input(void)
 {
-    if (g_host.input_fd < 0) return;
-#ifdef _WIN32
-    _commit(g_host.input_fd);
-#else
-    fsync(g_host.input_fd);
-#endif
+    /* v1.5.19: nothing to flush - host_append_input writes directly and the
+     * reader sees it in the page cache (no fsync/_commit any more). */
 }
 
 void host_pump_audio(void)
