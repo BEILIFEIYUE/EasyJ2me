@@ -145,6 +145,7 @@ typedef struct Settings {
     int sort_mode;
     int frame_rate;
     int phone;
+    int key_compat;          /* 0 = standard J2ME KEY_NUM codes, 1 = Nokia -1..-5 codes */
     int volume;              /* 0..100 */
     int mapping[MAP_SOURCE_COUNT];
     /* Empty means "use the default JAR directory" (/media/tf1/EasyJ2me on Gizlet OS). */
@@ -184,8 +185,10 @@ const char *settings_target_label(int target, bool english);
 
 int settings_selected_mapping(const Settings *settings, int source);
 void settings_set_mapping(Settings *settings, int source, int target);
-/* Maps a J2ME target to the JDK AWT key code sent to the Java host. */
-int settings_target_keycode(int target);
+/* Maps a J2ME target to the key code sent to the Java host.  With
+ * settings->key_compat directions/OK use the Nokia codes -1..-5 (some old
+ * Chinese games compare those directly) instead of KEY_NUM2/4/6/8/5. */
+int settings_target_keycode(const Settings *settings, int target);
 /* Frames per second cap for the host; 0 means "follow the MIDlet". */
 int settings_frame_cap(int value);
 

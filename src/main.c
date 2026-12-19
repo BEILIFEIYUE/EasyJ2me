@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.14"
+#define EASYJ2ME_VERSION "1.5.15"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -1306,7 +1306,7 @@ static void app_send_source(App *app, int source, bool pressed)
     if (pressed) {
         if (app->source_down[source]) return;
         int target = settings_selected_mapping(app_cur_settings(app), source);
-        int key = target == J2ME_TARGET_NONE ? 0 : settings_target_keycode(target);
+        int key = target == J2ME_TARGET_NONE ? 0 : settings_target_keycode(app_cur_settings(app), target);
         app->source_down[source] = true;
         app->source_key[source] = key;
         if (key) {
@@ -1376,7 +1376,7 @@ static void app_send_dir_key(App *app, int dir, bool pressed)
 {
     int target = app_dir_target(app, dir);
     if (target == J2ME_TARGET_NONE) return;
-    int key = settings_target_keycode(target);
+    int key = settings_target_keycode(app_cur_settings(app), target);
     if (key && app->host_started) {
         bool ksent = host_send_key(key, pressed);
         if (pressed) app_key_probe_toast(app, key, ksent);

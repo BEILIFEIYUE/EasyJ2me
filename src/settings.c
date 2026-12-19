@@ -20,6 +20,7 @@ void settings_defaults(Settings *settings)
     settings->sort_mode = PROGRAM_SORT_NAME_ASC;
     settings->frame_rate = FRAME_RATE_AUTO;
     settings->phone = PHONE_NOKIA;
+    settings->key_compat = 0;
     settings->volume = 100;
     settings_reset_mappings(settings);
 }
@@ -127,6 +128,7 @@ bool settings_load(Settings *settings, const char *path)
         else if (strcmp(key, "sort") == 0 && settings_valid_sort_mode(number)) settings->sort_mode = number;
         else if (strcmp(key, "frame_rate") == 0 && settings_valid_frame_rate(number)) settings->frame_rate = number;
         else if (strcmp(key, "phone") == 0 && settings_valid_phone(number)) settings->phone = number;
+    else if (strcmp(key, "key_compat") == 0 && (number == 0 || number == 1)) settings->key_compat = number;
         else if (strcmp(key, "volume") == 0) {
             if (number < 0) number = 0;
             if (number > 100) number = 100;
@@ -172,6 +174,7 @@ bool settings_save(const Settings *settings, const char *path)
     fprintf(file, "sort=%d\n", settings->sort_mode);
     fprintf(file, "frame_rate=%d\n", settings->frame_rate);
     fprintf(file, "phone=%d\n", settings->phone);
+    fprintf(file, "key_compat=%d\n", settings->key_compat);
     fprintf(file, "volume=%d\n", settings->volume);
     fprintf(file, "mapping_version=%d\n", 3);
     fprintf(file, "data_dir=%s\n", settings->data_dir);
@@ -298,29 +301,22 @@ void settings_set_mapping(Settings *settings, int source, int target)
     settings->mapping[source] = settings_valid_mapping(target) ? target : J2ME_TARGET_NONE;
 }
 
-/* FreeJ2ME's input layer translates these AWT key codes exactly as its own
- * Anbu/SDL front end did: digits are ASCII, softkeys are Q/W, Enter is
- * FIRE/5 depending on the phone layout, arrow keys follow the phone mode and
- * E/R are * and #. */
-int settings_target_keycode(int target)
+/* Key codes handed to Displayable.keyPressed()/Canvas.getGameAction().
+ * Standard mode: J2ME KEY_NUM codes (OK=53, up=50, down=56, left=52, right=54).
+ * key_compat (Nokia) mode: the old feature-phone codes -1=up -2=down -3=left
+ * -4=right -5=fire/OK.  Many Chinese games (Nokia-era) compare keyCode directly
+ * against those values, while getGameAction() knows both sets. */
+int settings_target_keycode(const Settings *settings, int target)
 {
-    /* FreeJ2ME hands these values straight to Displayable.keyPressed() /
-     * Canvas.getGameAction(), i.e. they must be J2ME key codes, NOT AWT
-     * virtual-key codes:
-     *   KEY_NUM2=50(up) KEY_NUM8=56(down) KEY_NUM4=52(left) KEY_NUM6=54(right)
-     *   KEY_NUM5=53(fire/OK) KEY_STAR=42 KEY_POUND=35
-     *   Nokia soft keys NOKIA_SOFT1=-6 / NOKIA_SOFT2=-7
-     * (Until v1.5.5 this returned AWT codes such as 0x26/0x0D/'q', which is
-     * why games using getGameAction() or KEY_NUM constants ignored the D-pad,
-     * OK and the soft keys.) */
+    int nokia = settings && settings->key_compat;
     switch (target) {
         case J2ME_TARGET_SOFTLEFT: return -6;
         case J2ME_TARGET_SOFTRIGHT: return -7;
-        case J2ME_TARGET_OK: return 53;
-        case J2ME_TARGET_UP: return 50;
-        case J2ME_TARGET_DOWN: return 56;
-        case J2ME_TARGET_LEFT: return 52;
-        case J2ME_TARGET_RIGHT: return 54;
+        case J2ME_TARGET_OK: return nokia ? -5 : 53;
+        case J2ME_TARGET_UP: return nokia ? -1 : 50;
+        case J2ME_TARGET_DOWN: return nokia ? -2 : 56;
+        case J2ME_TARGET_LEFT: return nokia ? -3 : 52;
+        case J2ME_TARGET_RIGHT: return nokia ? -4 : 54;
         case J2ME_TARGET_KEY_0: return '0';
         case J2ME_TARGET_KEY_1: return '1';
         case J2ME_TARGET_KEY_2: return '2';

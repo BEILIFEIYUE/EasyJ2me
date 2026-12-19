@@ -49,6 +49,7 @@ static void test_settings_defaults_and_roundtrip(void)
     s.sort_mode = PROGRAM_SORT_SIZE_DESC;
     s.frame_rate = FRAME_RATE_30;
     s.phone = PHONE_SIEMENS;
+    s.key_compat = 1;
     s.volume = 65;
     snprintf(s.data_dir, sizeof(s.data_dir), "/home/games");
     snprintf(s.last_jar, sizeof(s.last_jar), "games/bean.jar");
@@ -64,21 +65,31 @@ static void test_settings_defaults_and_roundtrip(void)
     CHECK(loaded.sort_mode == PROGRAM_SORT_SIZE_DESC, "sort roundtrip");
     CHECK(loaded.frame_rate == FRAME_RATE_30, "frame rate roundtrip");
     CHECK(loaded.phone == PHONE_SIEMENS, "phone roundtrip");
+    CHECK(loaded.key_compat == 1, "key compat roundtrip");
     CHECK(loaded.volume == 65, "volume roundtrip");
     CHECK(strcmp(loaded.data_dir, "/home/games") == 0, "data dir roundtrip");
     CHECK(strcmp(loaded.last_jar, "games/bean.jar") == 0, "last jar roundtrip");
     CHECK(settings_selected_mapping(&loaded, PAD_A) == J2ME_TARGET_KEY_5, "mapping roundtrip");
     remove("test_settings.ini");
+    s.key_compat = 0;
     CHECK(settings_frame_cap(FRAME_RATE_AUTO) == 0, "auto has no cap");
     CHECK(settings_frame_cap(FRAME_RATE_15) == 15, "15 fps cap");
-    CHECK(settings_target_keycode(J2ME_TARGET_OK) == 53, "OK maps to J2ME KEY_NUM5 (53)");
-    CHECK(settings_target_keycode(J2ME_TARGET_SOFTLEFT) == -6, "left softkey maps to Nokia SOFT1 (-6)");
-    CHECK(settings_target_keycode(J2ME_TARGET_POUND) == 35, "pound maps to Canvas KEY_POUND (35)");
-    CHECK(settings_target_keycode(J2ME_TARGET_UP) == 50 && settings_target_keycode(J2ME_TARGET_DOWN) == 56 &&
-          settings_target_keycode(J2ME_TARGET_LEFT) == 52 && settings_target_keycode(J2ME_TARGET_RIGHT) == 54,
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_OK) == 53, "OK maps to J2ME KEY_NUM5 (53)");
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_SOFTLEFT) == -6, "left softkey maps to Nokia SOFT1 (-6)");
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_POUND) == 35, "pound maps to Canvas KEY_POUND (35)");
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_UP) == 50 && settings_target_keycode(&s, J2ME_TARGET_DOWN) == 56 &&
+          settings_target_keycode(&s, J2ME_TARGET_LEFT) == 52 && settings_target_keycode(&s, J2ME_TARGET_RIGHT) == 54,
           "d-pad maps to the J2ME KEY_NUM2/8/4/6 codes so getGameAction works");
-    CHECK(settings_target_keycode(J2ME_TARGET_STAR) == 42, "star maps to Canvas KEY_STAR (42)");
-    CHECK(settings_target_keycode(J2ME_TARGET_NONE) == 0, "unmapped sends nothing");
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_STAR) == 42, "star maps to Canvas KEY_STAR (42)");
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_NONE) == 0, "unmapped sends nothing");
+    s.key_compat = 1;
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_UP) == -1 && settings_target_keycode(&s, J2ME_TARGET_DOWN) == -2 &&
+          settings_target_keycode(&s, J2ME_TARGET_LEFT) == -3 && settings_target_keycode(&s, J2ME_TARGET_RIGHT) == -4 &&
+          settings_target_keycode(&s, J2ME_TARGET_OK) == -5,
+          "key_compat uses the Nokia -1..-5 codes old games compare directly");
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_SOFTLEFT) == -6 && settings_target_keycode(&s, J2ME_TARGET_KEY_5) == '5',
+          "softkeys and digits are unchanged in key_compat");
+    s.key_compat = 0;
 }
 
 static void test_layout_modes(void)

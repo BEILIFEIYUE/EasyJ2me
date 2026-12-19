@@ -239,3 +239,11 @@ first release; do not promote to stable without the player's approval.  Never co
 
 - v1.5.14: app_finish_game_exit() now always calls app_copy_host_log(), so the log is refreshed on a normal
   user-initiated exit too (before it was only copied on error / MIDlet self-exit paths).
+
+- v1.5.15: device log for 萌之少女-魔法方块 showed keys delivered to its Canvas class f, RMS probe ok=true, but no
+  reaction.  Disassembly: its keyPressed compares keyCode directly with Nokia codes (-1 up, -2 down, -3 left,
+  -4 right, -5 fire, -6/-7 soft) and never calls getGameAction / KEY_NUM constants.  Added Settings.key_compat
+  (settings.ini key_compat=0/1): 0 = standard J2ME KEY_NUM (50/56/52/54/53), 1 = Nokia -1/-2/-3/-4/-5 for
+  directions/OK (softkeys -6/-7, digits, * # unchanged).  settings_target_keycode(const Settings*, target) now
+  takes settings; logic.c target_key() gets the same pointer.  UI: 4th row "按键兼容" in 机型与声音 (phone
+  overlay, row_h 68/gap4 for 4 rows) toggles it (handle_phone now wraps over 4 fields).

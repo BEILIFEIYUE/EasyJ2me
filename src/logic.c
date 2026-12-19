@@ -3,10 +3,10 @@
 #include <stdio.h>
 #include <string.h>
 
-static int target_key(int target)
+static int target_key(const Settings *settings, int target)
 {
     if (target < 0 || target >= J2ME_TARGET_COUNT) return 0;
-    return settings_target_keycode(target);
+    return settings_target_keycode(settings, target);
 }
 
 static void add_effect(LogicEffects *effects, LogicEffectKind kind, int value, int pressed)
@@ -30,7 +30,7 @@ static void release_all_keys(AppLogic *logic, LogicEffects *effects)
 {
     for (int target = 0; target < J2ME_TARGET_COUNT; ++target) {
         if (logic->target_refs[target] > 0) {
-            int key = target_key(target);
+            int key = target_key(logic->settings, target);
             if (key != 0 && effects) add_effect(effects, LOGIC_EFFECT_J2ME_EVENT, key, 0);
         }
         logic->target_refs[target] = 0;
@@ -113,7 +113,7 @@ static void recompute_program_targets(AppLogic *logic, LogicEffects *effects, bo
      * newly active direction pressed last. */
     for (int target = 0; target < J2ME_TARGET_COUNT; ++target) {
         if (logic->target_refs[target] > 0 && next_refs[target] == 0) {
-            int key = target_key(target);
+            int key = target_key(logic->settings, target);
             if (key != 0) add_effect(effects, LOGIC_EFFECT_J2ME_EVENT, key, 0);
             deactivated = true;
             if (logic->target_order[target] > deactivated_order) deactivated_order = logic->target_order[target];
@@ -150,7 +150,7 @@ static void recompute_program_targets(AppLogic *logic, LogicEffects *effects, bo
         }
         if (pick < 0) break;
         emitted[pick] = true;
-        int key = target_key(pick);
+        int key = target_key(logic->settings, pick);
         if (key != 0) add_effect(effects, LOGIC_EFFECT_J2ME_EVENT, key, 1);
     }
     for (int target = 0; target < J2ME_TARGET_COUNT; ++target) {
@@ -416,8 +416,8 @@ static void handle_picker(AppLogic *logic, int pad, LogicEffects *effects)
 
 static void handle_phone(AppLogic *logic, int pad, LogicEffects *effects)
 {
-    if (pad == PAD_DPAD_UP) logic->phone_focus = wrap_index(logic->phone_focus - 1, 3);
-    else if (pad == PAD_DPAD_DOWN) logic->phone_focus = wrap_index(logic->phone_focus + 1, 3);
+    if (pad == PAD_DPAD_UP) logic->phone_focus = wrap_index(logic->phone_focus - 1, 4);
+    else if (pad == PAD_DPAD_DOWN) logic->phone_focus = wrap_index(logic->phone_focus + 1, 4);
     else if (pad == PAD_DPAD_LEFT || pad == PAD_DPAD_RIGHT || pad == PAD_A) {
         Settings *s = logic->settings;
         if (!s) return;
@@ -428,8 +428,10 @@ static void handle_phone(AppLogic *logic, int pad, LogicEffects *effects)
             s->volume += direction * 10;
             if (s->volume < 0) s->volume = 0;
             if (s->volume > 100) s->volume = 100;
-        } else {
+        } else if (logic->phone_focus == 2) {
             s->frame_rate = wrap_index(s->frame_rate + direction, FRAME_RATE_CHOICE_COUNT);
+        } else {
+            s->key_compat = s->key_compat ? 0 : 1;
         }
         add_effect(effects, LOGIC_EFFECT_SAVE_SETTINGS, 0, 0);
         add_effect(effects, LOGIC_EFFECT_APPLY_DEVICE, 0, 0);
