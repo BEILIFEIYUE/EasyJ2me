@@ -472,6 +472,12 @@ public class EasyJ2meHost
 				if (platform == null || Mobile.getDisplay() == null || Mobile.getDisplay().getCurrent() == null) return;
 				if (press) platform.keyPressed(key);
 				else platform.keyReleased(key);
+				try
+				{
+					javax.microedition.lcdui.Displayable cur = Mobile.getDisplay().getCurrent();
+					System.out.println("EASYKEY " + (press ? "+" : "-") + " " + key + " -> " + (cur == null ? "null" : cur.getClass().getName()));
+				}
+				catch (Throwable t2) { }
 			}
 			catch (Throwable t)
 			{

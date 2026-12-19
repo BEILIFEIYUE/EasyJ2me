@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.11"
+#define EASYJ2ME_VERSION "1.5.12"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -954,6 +954,23 @@ static void app_copy_host_log(App *app)
     while ((n = fread(buffer, 1, sizeof(buffer), in)) > 0) fwrite(buffer, 1, n, out);
     fclose(in);
     fclose(out);
+    /* v1.5.12: keep a copy in the J2ME (TF card) folder so the player can send
+     * it to us without hunting through the app's save directory. */
+    if (app->data_root[0]) {
+        char copy_to[MAX_PATH_LEN + 32];
+        snprintf(copy_to, sizeof(copy_to), "%s/easyj2me-last.log", app->data_root);
+        FILE *src = fopen(to, "rb");
+        if (src) {
+            FILE *dst = fopen(copy_to, "wb");
+            if (dst) {
+                char b2[4096];
+                size_t n2;
+                while ((n2 = fread(b2, 1, sizeof(b2), src)) > 0) fwrite(b2, 1, n2, dst);
+                fclose(dst);
+            }
+            fclose(src);
+        }
+    }
 }
 
 /* Non-blocking replacement for the old app_wait_host_status() loop.  The UI
@@ -1074,10 +1091,10 @@ static int key_to_pad(SDL_Keycode key)
 }
 
 static void app_send_source(App *app, int source, bool pressed);
+static void app_key_probe_toast(App *app, int key, bool sent);
 static bool app_source_is_direction(int source);
 static void app_set_dir_request(App *app, int source, bool pressed);
 static void app_send_dir_key(App *app, int dir, bool pressed);
-static void app_key_probe_toast(App *app, int key, bool sent);
 
 
 /* Raw physical button: menus use it directly; while a MIDlet runs, directions
@@ -1286,7 +1303,10 @@ static void app_send_source(App *app, int source, bool pressed)
         int key = target == J2ME_TARGET_NONE ? 0 : settings_target_keycode(target);
         app->source_down[source] = true;
         app->source_key[source] = key;
-        if (key) host_send_key(key, true);
+        if (key) {
+            bool ksent = host_send_key(key, true);
+            app_key_probe_toast(app, key, ksent);
+        }
     } else {
         if (!app->source_down[source]) return;
         int key = app->source_key[source];
@@ -1492,11 +1512,24 @@ static void app_handle_axis(App *app, Sint16 x, Sint16 y, bool left)
     int *cur = left ? &app->left_sector : &app->right_sector;
     if (sector == *cur) return;
     *cur = sector;
-    if (!left) return;  /* right stick stays available for key mapping */
     bool u = (sector == 3 || sector == 4 || sector == 5);
     bool d = (sector == 1 || sector == 6 || sector == 7);
     bool l = (sector == 2 || sector == 5 || sector == 6);
     bool r = (sector == 0 || sector == 4 || sector == 7);
+    if (!left) {
+        /* v1.5.12: the right stick didn't send anything at all (early return) even
+         * though the mapping screen lists PAD_RSTICK_LEFT/RIGHT.  Feed its sectors
+         * through app_send_source like the triggers (defaults: left=* right=#). */
+        if (!u) app_send_source(app, PAD_RSTICK_UP, false);
+        if (!d) app_send_source(app, PAD_RSTICK_DOWN, false);
+        if (!l) app_send_source(app, PAD_RSTICK_LEFT, false);
+        if (!r) app_send_source(app, PAD_RSTICK_RIGHT, false);
+        if (u) app_send_source(app, PAD_RSTICK_UP, true);
+        if (d) app_send_source(app, PAD_RSTICK_DOWN, true);
+        if (l) app_send_source(app, PAD_RSTICK_LEFT, true);
+        if (r) app_send_source(app, PAD_RSTICK_RIGHT, true);
+        return;
+    }
     if (!u) app_set_dir_request(app, PAD_LSTICK_UP, false);
     if (!d) app_set_dir_request(app, PAD_LSTICK_DOWN, false);
     if (!l) app_set_dir_request(app, PAD_LSTICK_LEFT, false);
@@ -2181,6 +2214,15 @@ static void capture_game_script(App *app, const char *keys)
             capture_game_pump(app, 8, NULL);
             app_handle_pad(app, PAD_B, false);
             host_flush_input();
+            capture_game_pump(app, 8, NULL);
+            continue;
+        }
+        else if (c == '>' || c == '<') {
+            /* right stick left/right through the real axis handler (for testing the
+             * PAD_RSTICK_LEFT/RIGHT mapping): > = right, < = left */
+            app_handle_axis(app, c == '>' ? 30000 : -30000, 0, false);
+            capture_game_pump(app, 8, NULL);
+            app_handle_axis(app, 0, 0, false);
             capture_game_pump(app, 8, NULL);
             continue;
         }

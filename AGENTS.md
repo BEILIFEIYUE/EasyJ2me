@@ -223,3 +223,9 @@ first release; do not promote to stable without the player's approval.  Never co
   Measured 帝王三国 menu: desktop ~27 fps; 9 hogs ~12.5 fps; sampler: game thread sleeps ~90% (its own frame
   pacing), the rest is Java2D software paint (sun.java2d.loops.MaskBlit.MaskBlit = alpha blits) -> the
   unavoidable part on a slow CPU; our own IO now costs < 1 ms/frame.
+
+- v1.5.12: right stick was never sent (app_handle_axis returned early for !left) - its sectors now go through
+  app_send_source(PAD_RSTICK_UP/DOWN/LEFT/RIGHT) like the triggers.  Probe toast also shown from app_send_source
+  (L2/R2/right stick).  app_copy_host_log now also writes <data_root>/easyj2me-last.log (TF card) so the player
+  can send us the log.  Java logs "EASYKEY +/- <key> -> <current Displayable class>" to host.log.
+  capture --keys accepts < > (right stick left/right through app_handle_axis).
