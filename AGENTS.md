@@ -1,0 +1,69 @@
+# EasyJ2me — agent notes
+
+## Product rules that must stay true
+
+- **Button-first, controller only.** Mouse motion, buttons, wheel and touch never drive the UI.
+  A/B follow Gizlet OS's baseline (east = A, south = B); `GIZLET_SWAP_AB=1` swaps them once in
+  `app_handle_pad()`.  SDL labels the south face button "A"; `logic_sdl_ab_to_pad()` converts it.
+- **Fixed emulator controls.** D-pad moves focus; A confirms/runs; B backs out; X refreshes (library)
+  / sends key 0 (game); Y opens the game menu / sends left softkey; SELECT opens the program menu
+  anywhere; START asks "返回主页？" (A exits to the library, B keeps playing).
+- **Default key map** (`settings_reset_mappings`): Y=left softkey, A=right softkey, B=OK, X=0,
+  D-pad=arrows, left stick=2/4/6/8, L3=5, L1=*, R1=#, L2=1, R2=3, right stick left/right=7/9.
+  Keys are JDK AWT key codes (FreeJ2ME's original input tables): Enter=0x0D for OK, arrows 0x26/0x28/
+  0x25/0x27, digits '0'..'9', Q/W softkeys, E/R for * and #.
+- **No synthesized buttons.** Gameplay forwards exactly the targets of held physical inputs.  The
+  host applies newest-press priority for opposite directions and re-presses an older held key when
+  the newer one is released (`logic.c::recompute_program_targets`).
+- **No bundled commercial content.** Only the original demo `runtime/demo/BeanSaga.jar` ships in
+  `runtime/demo/`; user `.jar` files are read from the J2ME directory (default `/home/j2me`) and are
+  never auto-deleted.  Deleting a game only removes the file the player confirmed.
+- **Display settings** (position, mode, orientation, frame rate) follow EasyMrp: AUTO = fit,
+  integer 2x–6x clamp to the largest fitting scale, output never overflows the screen.  The logical
+  UI is 640x480 scaled by `min(w/640, h/480)`.
+
+## Protocol between the native front end and the Java host
+
+`src/host.c` starts `java -Xmx512m -cp <host.jar>:<api.jar> org.recompile.freej2me.EasyJ2meHost`
+with the working directory set to `<save_dir>/session` and stdout on a pipe.  The launcher is found
+in this order: `EASYJ2ME_JAVA`, `JAVA_HOME/bin/java`, `GIZLET_TOOLSET_*` mounts, `PATH` (the shared
+`github.com/gizlet/runtime-java` exports `bin/java`), then `<app_dir>/runtime/jre` for development.
+On the device the host jars come from the mounted `payload.sqfs` (read-only), while the game library
+lives in the writable save directory: `/home/j2me` if it exists and is writable, else
+`<save_dir>/j2me`.  `apps/j2me/BeanSaga.jar` ships in the package as the default library seed.
+
+- `start.txt` (written by `host_write_start_file`):
+  `WIDTH\t<n>`, `HEIGHT\t<n>`, `WORK\t<game dir>`, `PATH\t<absolute jar path>` — one field per line
+  so spaces/tabs in paths can never shift columns.
+- `input.bin` — appended by `host_send_key()` as `K + <keycode>\n` / `K - <keycode>\n` (space separated)
+  and flushed with `_commit`/`fsync`.  The Java host keeps a byte offset and consumes only complete
+  lines; it never truncates the file (that raced and swallowed commands).
+- `frame.raw` — 240*320 little-endian RGB565 canvas written with `"rws"`; `frame.seq` — one byte
+  incremented after each frame; `frame.size` — `"W H"` of the MIDlet's real LCD (written every
+  200 ms and at start).
+- `audio.pcm` — signed 16-bit LE stereo PCM at 22 050 Hz; SDL's audio callback reads it and applies
+  the user volume.
+- **Readiness:** the native side treats `frame.raw` + `input.bin` existing as "host started" and
+  draws immediately.  Never poll the stdout pipe in a blocking way inside the frame loop: on
+  Windows an empty pipe blocks `read`/`PeekNamedPipe`, which used to hang the preview.  The pipe is
+  only used to drain startup diagnostics; `host_poll_status` must stay non-blocking.
+
+## Packaging
+
+- `gizlet.toml`: `id = "dev.easyj2me"`, `hosted = "gizlet.io/beilifeiyue/easyj2me"`,
+  `runner = "github.com/gizlet/runtime-java"`, `runtimes = ["github.com/gizlet/runtime-java"]`,
+  `payload = "payload.sqfs"`, `entry = "bin/easy-j2me"`, `category = "game"`,
+  `subcategories = ["emulator"]`.
+- `scripts/dev.py package` builds the aarch64 binary (`zig cc -target aarch64-linux-gnu.2.36`, only
+  SDL2 linked), stages `bin/easy-j2me`, `apps/j2me/BeanSaga.jar`, fonts and licences, packs the host
+  jars into `payload.sqfs` (mksquashfs when available, else the pure-Python `scripts/squashfs.py`),
+  and writes `dist/dev.easyj2me-<version>-aarch64-unknown-linux-gnu-lite.gzl`.
+- The `.gzl` zip must not contain symlinks; all payload files are regular files inside `payload.sqfs`.
+  `check-project.py` must report 0 errors before publishing; `scripts/dev.sh` is the documented entry.
+
+## Hosting and publishing
+
+Published from this computer to a hosted Gizlet with `gizlet-publish.py` (skill revision
+`f41f812c2a595bb29c8a15e58f8b48de0805a611`).  Only the development channel is requested for the
+first release; do not promote to stable without the player's approval.  Never commit tokens or
+`dist/*.gzl`.

@@ -1,0 +1,21 @@
+# Build and test artifacts
+build/
+dist/
+*.class
+*.jar.tmp
+
+# Local toolchain (downloaded JRE/JDK/SDL headers)
+.tools/
+.tools/freej2me-master.zip
+
+# Local runtime data and test files
+save/
+home/
+freej2me-master/build/
+
+# Python/pillow local deps
+build/pydeps/
+
+# Publish token must never be committed (it lives in %APPDATA%\Gizlet)
+publish.json
+.gzl

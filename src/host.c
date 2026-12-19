@@ -1,0 +1,588 @@
+#include "host.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "port.h"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <direct.h>
+#include <fcntl.h>
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/select.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+typedef struct HostState {
+    bool running;
+    int pid;
+#ifdef _WIN32
+    HANDLE process;
+    HANDLE out_read;
+#endif
+    int out_fd;
+    int input_fd;       /* input.bin, appended by this process */
+    int frame_fd;
+    int seq_fd;
+    int size_fd;
+    int audio_fd;
+    int last_seq;
+    int lcd_width;
+    int lcd_height;
+    char media_dir[1024];
+    char out_buf[8192];
+    size_t out_len;
+    bool status_seen;
+} HostState;
+
+static HostState g_host;
+
+#ifdef _WIN32
+static void append_quoted(char *dst, size_t cap, size_t *used, const char *arg);
+#endif
+
+static int json_int_value(const char *json, const char *key, int fallback)
+{
+    char pattern[64];
+    snprintf(pattern, sizeof(pattern), "\"%s\":", key);
+    const char *p = strstr(json, pattern);
+    if (!p) return fallback;
+    p += strlen(pattern);
+    return atoi(p);
+}
+
+static void json_string_value(const char *json, const char *key, char *out, size_t out_size)
+{
+    if (out_size == 0) return;
+    out[0] = '\0';
+    char pattern[64];
+    snprintf(pattern, sizeof(pattern), "\"%s\":\"", key);
+    const char *p = strstr(json, pattern);
+    if (!p) return;
+    p += strlen(pattern);
+    size_t o = 0;
+    while (*p && *p != '"' && o + 5 < out_size) {
+        if (*p == '\\' && p[1]) {
+            ++p;
+            if (*p == 'u' && p[1] && p[2] && p[3] && p[4]) {
+                unsigned int v = 0;
+                for (int k = 1; k <= 4; ++k) {
+                    char c = p[k];
+                    v <<= 4;
+                    if (c >= '0' && c <= '9') v |= (unsigned int)(c - '0');
+                    else if (c >= 'a' && c <= 'f') v |= (unsigned int)(c - 'a' + 10);
+                    else if (c >= 'A' && c <= 'F') v |= (unsigned int)(c - 'A' + 10);
+                }
+                o += u8_encode(v, out + o);
+                p += 5;
+                continue;
+            }
+            if (*p == 'n') out[o++] = '\n';
+            else if (*p == 't') out[o++] = '\t';
+            else if (*p == 'r') out[o++] = '\r';
+            else out[o++] = *p;
+            ++p;
+        } else {
+            out[o++] = *p++;
+        }
+    }
+    out[o] = '\0';
+}
+
+static bool handle_status_line(const char *line, HostStatus *status)
+{
+    if (!status || !strstr(line, "\"ok\":")) return false;
+    status->ready = true;
+    status->ok = strstr(line, "\"ok\":true") != NULL;
+    status->message[0] = '\0';
+    status->midlet_name[0] = '\0';
+    status->lcd_width = json_int_value(line, "width", HOST_LCD_WIDTH);
+    status->lcd_height = json_int_value(line, "height", HOST_LCD_HEIGHT);
+    json_string_value(line, "name", status->midlet_name, sizeof(status->midlet_name));
+    if (!status->ok) json_string_value(line, "error", status->message, sizeof(status->message));
+    g_host.status_seen = true;
+    return true;
+}
+
+static void host_reset_state(void)
+{
+    memset(&g_host, 0, sizeof(g_host));
+    g_host.pid = -1;
+    g_host.out_fd = -1;
+    g_host.input_fd = -1;
+    g_host.frame_fd = -1;
+    g_host.seq_fd = -1;
+    g_host.size_fd = -1;
+    g_host.audio_fd = -1;
+    g_host.last_seq = -1;
+    g_host.lcd_width = HOST_LCD_WIDTH;
+    g_host.lcd_height = HOST_LCD_HEIGHT;
+}
+
+const char *host_media_dir(void) { return g_host.media_dir; }
+
+bool host_running(void)
+{
+    if (!g_host.running) return false;
+#ifdef _WIN32
+    if (g_host.process) {
+        if (WaitForSingleObject(g_host.process, 0) == WAIT_OBJECT_0) {
+            g_host.running = false;
+            return false;
+        }
+    }
+#else
+    if (g_host.pid > 0) {
+        int status = 0;
+        pid_t r = waitpid((pid_t)g_host.pid, &status, WNOHANG);
+        if (r == (pid_t)g_host.pid) {
+            g_host.pid = -1;
+            g_host.running = false;
+            return false;
+        }
+    }
+#endif
+    return g_host.running;
+}
+
+/* Blocks up to timeout_ms for the Java host to write anything on stdout. */
+bool host_wait_output(int timeout_ms)
+{
+    if (g_host.out_fd < 0) {
+        if (timeout_ms > 0) easy_sleep_ms(timeout_ms);
+        return false;
+    }
+#ifdef _WIN32
+    HANDLE handle = (HANDLE)_get_osfhandle(g_host.out_fd);
+    DWORD got = WaitForSingleObject(handle, timeout_ms > 0 ? (DWORD)timeout_ms : 0);
+    return got == WAIT_OBJECT_0;
+#else
+    fd_set set;
+    FD_ZERO(&set);
+    FD_SET(g_host.out_fd, &set);
+    struct timeval tv;
+    tv.tv_sec = timeout_ms / 1000;
+    tv.tv_usec = (timeout_ms % 1000) * 1000;
+    int r = select(g_host.out_fd + 1, &set, NULL, NULL, timeout_ms > 0 ? &tv : NULL);
+    return r > 0;
+#endif
+}
+
+void host_poll_status(HostStatus *status)
+{
+    if (g_host.out_fd < 0 || (status && status->ready)) return;
+    for (;;) {
+        if (g_host.out_len + 1 >= sizeof(g_host.out_buf)) g_host.out_len = 0;
+#ifdef _WIN32
+        int n = _read(g_host.out_fd, g_host.out_buf + g_host.out_len, (unsigned int)(sizeof(g_host.out_buf) - 1 - g_host.out_len));
+#else
+        ssize_t n = read(g_host.out_fd, g_host.out_buf + g_host.out_len, sizeof(g_host.out_buf) - 1 - g_host.out_len);
+#endif
+        if (n <= 0) break;
+        g_host.out_len += (size_t)n;
+        g_host.out_buf[g_host.out_len] = '\0';
+        char *start = g_host.out_buf;
+        char *newline;
+        while ((newline = strchr(start, '\n')) != NULL) {
+            *newline = '\0';
+            if (*start && !g_host.status_seen && strstr(start, "\"ok\":")) {
+                handle_status_line(start, status);
+            } else if (*start) {
+                fprintf(stderr, "j2me: %s\n", start);
+            }
+            start = newline + 1;
+        }
+        size_t used = (size_t)(start - g_host.out_buf);
+        if (used > 0) {
+            memmove(g_host.out_buf, start, g_host.out_len - used + 1);
+            g_host.out_len -= used;
+        }
+        if (status && status->ready) return;
+    }
+}
+
+#ifdef _WIN32
+static void append_quoted(char *dst, size_t cap, size_t *used, const char *arg)
+{
+    if (*used) {
+        if (*used + 2 < cap) dst[(*used)++] = ' ';
+    }
+    bool needs = false;
+    for (const char *p = arg; *p; ++p) {
+        if (*p == ' ' || *p == '\t') { needs = true; break; }
+    }
+    if (!needs) {
+        size_t n = strlen(arg);
+        if (*used + n + 1 < cap) {
+            memcpy(dst + *used, arg, n);
+            *used += n;
+        }
+    } else {
+        if (*used + 2 < cap) dst[(*used)++] = '"';
+        for (const char *p = arg; *p && *used + 2 < cap; ++p) {
+            dst[(*used)++] = *p;
+            if (*p == '"' && *used + 2 < cap) dst[(*used)++] = '\\';
+        }
+        if (*used + 2 < cap) dst[(*used)++] = '"';
+    }
+    dst[*used] = '\0';
+}
+#endif
+
+/* Writes the tab separated start file the Java host reads at boot. */
+static bool host_write_start_file(const HostPaths *paths)
+{
+    char path[1200];
+    snprintf(path, sizeof(path), "%s/start.txt", paths->media_dir);
+    FILE *file = fopen(path, "wb");
+    if (!file) return false;
+    /* One tag per line: WIDTH and HEIGHT are numbers, PATH is the JAR and
+     * WORK is the MIDlet's working directory.  The Java host ignores lines
+     * that do not start with a known tag, so a game path containing spaces,
+     * tabs or leading whitespace cannot shift the fields. */
+    bool ok = fprintf(file, "WIDTH\t%d\nHEIGHT\t%d\n", 
+                      paths->lcd_width > 0 ? paths->lcd_width : HOST_LCD_WIDTH,
+                      paths->lcd_height > 0 ? paths->lcd_height : HOST_LCD_HEIGHT) > 0;
+    if (ok) {
+        ok = fprintf(file, "WORK\t%s\n", paths->work_dir) > 0;
+    }
+    if (ok) {
+        char jar[8192];
+        snprintf(jar, sizeof(jar), "%s", paths->jar_path);
+        ok = fprintf(file, "PATH\t%s\n", jar) > 0;
+    }
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
+
+bool host_start(const HostPaths *paths, HostStatus *status)
+{
+    host_reset_state();
+    memset(status, 0, sizeof(*status));
+    snprintf(g_host.media_dir, sizeof(g_host.media_dir), "%s", paths->media_dir);
+    if (!host_write_start_file(paths)) {
+        snprintf(status->message, sizeof(status->message), "Could not write the session start file");
+        return false;
+    }
+    const char *main_class = paths->main_class[0] ? paths->main_class : "org.recompile.freej2me.EasyJ2meHost";
+    /* Only fixed tokens go on the command line: the JRE, optional VM flags,
+     * the class path and the main class. */
+    char opts[8][128];
+    int opt_count = 0;
+    {
+        const char *p = paths->java_opts;
+        while (*p && opt_count < 8) {
+            while (*p == ' ') ++p;
+            if (!*p) break;
+            size_t n = 0;
+            while (p[n] && p[n] != ' ' && n + 1 < sizeof(opts[0])) {
+                opts[opt_count][n] = p[n];
+                ++n;
+            }
+            opts[opt_count][n] = '\0';
+            opt_count++;
+            p += n;
+        }
+    }
+
+#ifdef _WIN32
+    SECURITY_ATTRIBUTES sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE out_write = NULL;
+    if (!CreatePipe(&g_host.out_read, &out_write, &sa, 0)) {
+        snprintf(status->message, sizeof(status->message), "Could not create the Java output pipe");
+        return false;
+    }
+    SetHandleInformation(g_host.out_read, HANDLE_FLAG_INHERIT, 0);
+    HANDLE in_null = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
+
+    char cmd[4096];
+    size_t used = 0;
+    cmd[0] = '\0';
+    append_quoted(cmd, sizeof(cmd), &used, paths->java_bin);
+    append_quoted(cmd, sizeof(cmd), &used, "-Xmx512m");
+    for (int i = 0; i < opt_count; ++i) append_quoted(cmd, sizeof(cmd), &used, opts[i]);
+    append_quoted(cmd, sizeof(cmd), &used, "-cp");
+    append_quoted(cmd, sizeof(cmd), &used, paths->classpath);
+    append_quoted(cmd, sizeof(cmd), &used, main_class);
+
+    STARTUPINFOA si;
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    si.hStdOutput = out_write;
+    si.hStdError = out_write;
+    si.hStdInput = (in_null != INVALID_HANDLE_VALUE && in_null) ? in_null : NULL;
+    PROCESS_INFORMATION pi;
+    memset(&pi, 0, sizeof(pi));
+    /* Start in the media directory so start.txt can be found regardless of
+     * the game folder name; the Java host switches to the work dir itself. */
+    char work[1100];
+    snprintf(work, sizeof(work), "%s", paths->media_dir);
+    BOOL ok = CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, work[0] ? work : NULL, &si, &pi);
+    CloseHandle(out_write);
+    if (in_null && in_null != INVALID_HANDLE_VALUE) CloseHandle(in_null);
+    if (!ok) {
+        CloseHandle(g_host.out_read);
+        g_host.out_read = NULL;
+        snprintf(status->message, sizeof(status->message), "The Java runtime could not be started (error %lu)", (unsigned long)GetLastError());
+        return false;
+    }
+    CloseHandle(pi.hThread);
+    g_host.process = pi.hProcess;
+    g_host.pid = (int)pi.dwProcessId;
+    g_host.out_fd = _open_osfhandle((intptr_t)g_host.out_read, _O_RDONLY | _O_BINARY);
+#else
+    int out_pipe[2];
+    if (pipe(out_pipe) != 0) {
+        snprintf(status->message, sizeof(status->message), "pipe failed");
+        return false;
+    }
+    char *argv[24];
+    int argc = 0;
+    argv[argc++] = paths->java_bin;
+    argv[argc++] = "-Xmx512m";
+    for (int i = 0; i < opt_count; ++i) argv[argc++] = opts[i];
+    argv[argc++] = "-cp";
+    argv[argc++] = paths->classpath;
+    argv[argc++] = main_class;
+    argv[argc] = NULL;
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(out_pipe[0]);
+        close(out_pipe[1]);
+        snprintf(status->message, sizeof(status->message), "fork failed");
+        return false;
+    }
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_RDONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDIN_FILENO);
+            close(devnull);
+        }
+        dup2(out_pipe[1], STDOUT_FILENO);
+        dup2(out_pipe[1], STDERR_FILENO);
+        close(out_pipe[0]);
+        close(out_pipe[1]);
+        if (paths->media_dir[0]) {
+            if (chdir(paths->media_dir) != 0) { /* keep the inherited directory */ }
+        }
+        execv(paths->java_bin, argv);
+        _exit(127);
+    }
+    close(out_pipe[1]);
+    g_host.out_fd = out_pipe[0];
+    g_host.pid = (int)pid;
+#endif
+    g_host.running = true;
+    g_host.status_seen = false;
+    g_host.out_len = 0;
+
+    /* Input is appended once the host has created input.bin. */
+    char path[1200];
+    snprintf(path, sizeof(path), "%s/input.bin", g_host.media_dir);
+    for (int i = 0; i < 1500 && g_host.input_fd < 0; ++i) {
+#ifdef _WIN32
+        g_host.input_fd = _open(path, _O_WRONLY | _O_APPEND | _O_BINARY);
+#else
+        g_host.input_fd = open(path, O_WRONLY | O_APPEND);
+#endif
+        if (g_host.input_fd >= 0) break;
+        easy_sleep_ms(4);
+    }
+    return true;
+}
+
+void host_stop(void)
+{
+    host_running();
+    if (g_host.input_fd >= 0) {
+#ifdef _WIN32
+        _close(g_host.input_fd);
+#else
+        close(g_host.input_fd);
+#endif
+        g_host.input_fd = -1;
+    }
+    if (g_host.frame_fd >= 0) { easy_close(g_host.frame_fd); g_host.frame_fd = -1; }
+    if (g_host.seq_fd >= 0) { easy_close(g_host.seq_fd); g_host.seq_fd = -1; }
+    if (g_host.size_fd >= 0) { easy_close(g_host.size_fd); g_host.size_fd = -1; }
+    if (g_host.audio_fd >= 0) {
+#ifdef _WIN32
+        _close(g_host.audio_fd);
+#else
+        close(g_host.audio_fd);
+#endif
+        g_host.audio_fd = -1;
+    }
+#ifdef _WIN32
+    if (g_host.process) {
+        if (WaitForSingleObject(g_host.process, 50) != WAIT_OBJECT_0) {
+            TerminateProcess(g_host.process, 0);
+            WaitForSingleObject(g_host.process, 2000);
+        }
+        CloseHandle(g_host.process);
+        g_host.process = NULL;
+    }
+    if (g_host.out_fd >= 0) { _close(g_host.out_fd); g_host.out_fd = -1; }
+    g_host.out_read = NULL;
+#else
+    if (g_host.pid > 0) {
+        kill((pid_t)g_host.pid, SIGTERM);
+        int status = 0;
+        bool reaped = false;
+        for (int i = 0; i < 20; ++i) {
+            if (waitpid((pid_t)g_host.pid, &status, WNOHANG) == (pid_t)g_host.pid) { reaped = true; break; }
+            easy_sleep_ms(25);
+        }
+        if (!reaped) {
+            kill((pid_t)g_host.pid, SIGKILL);
+            waitpid((pid_t)g_host.pid, &status, 0);
+        }
+        g_host.pid = -1;
+    }
+    if (g_host.out_fd >= 0) { close(g_host.out_fd); g_host.out_fd = -1; }
+#endif
+    g_host.running = false;
+}
+
+static bool host_append_input(const char *line)
+{
+    if (g_host.input_fd < 0) return false;
+    char buffer[HOST_LINE_MAX];
+    int n = snprintf(buffer, sizeof(buffer), "%s\n", line);
+    if (n <= 0 || n >= (int)sizeof(buffer)) return false;
+#ifdef _WIN32
+    return _write(g_host.input_fd, buffer, (unsigned int)n) == n;
+#else
+    return write(g_host.input_fd, buffer, (size_t)n) == n;
+#endif
+}
+
+bool host_send_key(int keycode, bool press)
+{
+    char line[64];
+    snprintf(line, sizeof(line), "K %c %d", press ? '+' : '-', keycode);
+    bool ok = host_append_input(line);
+    if (g_host.input_fd >= 0) {
+#ifdef _WIN32
+        _commit(g_host.input_fd);
+#else
+        fsync(g_host.input_fd);
+#endif
+    }
+    return ok;
+}
+
+void host_flush_input(void)
+{
+    if (g_host.input_fd < 0) return;
+#ifdef _WIN32
+    _commit(g_host.input_fd);
+#else
+    fsync(g_host.input_fd);
+#endif
+}
+
+void host_pump_audio(void)
+{
+    host_append_input("P");
+}
+
+void host_lcd_size(int *lcd_width, int *lcd_height)
+{
+    if (g_host.size_fd < 0) {
+        char path[1200];
+        snprintf(path, sizeof(path), "%s/frame.size", g_host.media_dir);
+        g_host.size_fd = easy_open_read(path);
+        if (g_host.size_fd < 0) return;
+    }
+    char text[32];
+    if (easy_seek(g_host.size_fd, 0, 0) != 0) return;
+    ssize_t n = easy_read(g_host.size_fd, text, (int)sizeof(text) - 1);
+    if (n <= 0) return;
+    text[n] = '\0';
+    int w = 0, h = 0;
+    if (sscanf(text, "%d %d", &w, &h) == 2 && w > 0 && h > 0 && w <= HOST_LCD_WIDTH && h <= HOST_LCD_HEIGHT) {
+        g_host.lcd_width = w;
+        g_host.lcd_height = h;
+    }
+    if (lcd_width) *lcd_width = g_host.lcd_width;
+    if (lcd_height) *lcd_height = g_host.lcd_height;
+}
+
+bool host_take_frame(uint16_t *out, int *lcd_width, int *lcd_height)
+{
+    if (!out) return false;
+    if (g_host.frame_fd < 0 || g_host.seq_fd < 0) {
+        char path[1200];
+        if (g_host.frame_fd < 0) {
+            snprintf(path, sizeof(path), "%s/frame.raw", g_host.media_dir);
+            g_host.frame_fd = easy_open_read(path);
+        }
+        if (g_host.seq_fd < 0) {
+            snprintf(path, sizeof(path), "%s/frame.seq", g_host.media_dir);
+            g_host.seq_fd = easy_open_read(path);
+        }
+        if (g_host.frame_fd < 0 || g_host.seq_fd < 0) return false;
+    }
+    unsigned char seq = 0;
+    if (easy_seek(g_host.seq_fd, 0, 0) != 0) return false;
+    if (easy_read(g_host.seq_fd, &seq, 1) != 1) return false;
+    if ((int)seq == g_host.last_seq) return false;
+    g_host.last_seq = (int)seq;
+    if (easy_seek(g_host.frame_fd, 0, 0) != 0) return false;
+    unsigned char *bytes = (unsigned char *)out;
+    size_t want = (size_t)HOST_LCD_WIDTH * HOST_LCD_HEIGHT * 2;
+    size_t got = 0;
+    while (got < want) {
+        ssize_t n = easy_read(g_host.frame_fd, bytes + got, (int)(want - got));
+        if (n <= 0) break;
+        got += (size_t)n;
+    }
+    if (got < want) return false;
+    /* The frame file is 240x320 little-endian RGB565; the MIDlet's real LCD size
+     * (which can be smaller) is published in frame.size. */
+    host_lcd_size(lcd_width, lcd_height);
+    if (lcd_width) *lcd_width = g_host.lcd_width;
+    if (lcd_height) *lcd_height = g_host.lcd_height;
+    return true;
+}
+
+int host_read_audio(unsigned char *out, int max_bytes)
+{
+    if (!out || max_bytes <= 0) return 0;
+    if (g_host.audio_fd < 0) {
+        char path[1200];
+        snprintf(path, sizeof(path), "%s/audio.pcm", g_host.media_dir);
+#ifdef _WIN32
+        g_host.audio_fd = _open(path, _O_RDONLY | _O_BINARY);
+#else
+        g_host.audio_fd = open(path, O_RDONLY);
+#endif
+        if (g_host.audio_fd < 0) return 0;
+    }
+    size_t total = 0;
+    while (total < (size_t)max_bytes) {
+#ifdef _WIN32
+        int n = _read(g_host.audio_fd, out + total, (unsigned int)(max_bytes - total));
+#else
+        int n = (int)read(g_host.audio_fd, out + total, (size_t)(max_bytes - total));
+#endif
+        if (n <= 0) break;
+        total += (size_t)n;
+    }
+    return (int)total;
+}

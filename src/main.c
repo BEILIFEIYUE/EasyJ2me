@@ -1,0 +1,1664 @@
+/*
+ * EasyJ2me: a button-first J2ME (MIDP 2.0 / CLDC) game player for Gizlet OS.
+ *
+ * This file owns the SDL window, controller/keyboard input, the program
+ * library, the EasyMrp-style menus, the bundled Java host lifetime and audio
+ * output.  The J2ME engine runs inside the embedded FreeJ2ME host in the
+ * bundled Java 8 runtime; src/host.c describes the exchange protocol.
+ */
+#include <ctype.h>
+#include <errno.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "host.h"
+#include "layout.h"
+#include "logic.h"
+#include "port.h"
+#include "settings.h"
+#include "ui.h"
+
+#define SDL_MAIN_HANDLED
+#include <SDL2/SDL.h>
+
+#define EASYJ2ME_VERSION "1.0.0"
+#define MAX_PATH_LEN 1024
+#define FAVORITES_MAX 16384
+
+typedef struct App {
+    SDL_Window *window;
+    SDL_Renderer *renderer;
+    SDL_Texture *lcd_texture;
+    SDL_GameController *controller;
+    SDL_AudioDeviceID audio_dev;
+    int window_width;
+    int window_height;
+    bool running;
+    bool dirty;
+    bool capture_mode;
+    bool english;
+    bool swap_ab;
+
+    J2meUi ui;
+    Settings settings;
+    AppLogic logic;
+    ProgramList programs;
+    char favorites[FAVORITES_MAX];
+    DirectoryBrowser directory;
+
+    char app_dir[MAX_PATH_LEN];
+    char save_dir[MAX_PATH_LEN];
+    char settings_path[MAX_PATH_LEN];
+    char java_bin[MAX_PATH_LEN];
+    char toolset_dir[MAX_PATH_LEN];
+    char java_resolved_tmp[MAX_PATH_LEN];
+    char classpath[2600];
+    char data_root[MAX_PATH_LEN];
+    char default_data_root[MAX_PATH_LEN];
+    char jar_root[MAX_PATH_LEN];
+    char forced_root[MAX_PATH_LEN];
+    char capture_dir[MAX_PATH_LEN];
+    char scenario[64];
+    char font_override[MAX_PATH_LEN];
+
+    bool host_started;
+    bool host_failed;
+    bool host_status_ready;
+    bool host_status_ok;
+    char host_error[512];
+    Uint64 host_start_ms;
+    char host_media_dir[MAX_PATH_LEN];
+    HostStatus host_status;
+
+    int pending_load_index;
+    bool starting_program;
+    char starting_name[256];
+    bool runtime_available;
+    bool about_overlay;
+    char runtime_error[512];
+
+    uint16_t lcd_pixels[HOST_LCD_WIDTH * HOST_LCD_HEIGHT];
+    int lcd_width;
+    int lcd_height;
+    bool frame_dirty;
+
+    bool source_down[MAP_SOURCE_COUNT];
+    int source_key[MAP_SOURCE_COUNT];
+    int left_sector;
+    int right_sector;
+    Sint16 left_ax_x, left_ax_y, right_ax_x, right_ax_y;
+    Uint64 focus_release_deadline_ms;
+    Uint64 last_present_ms;
+    int frame_cap;
+
+    char toast[512];
+    Uint32 toast_until;
+} App;
+
+static App *g_app = NULL;
+
+/* ------------------------------------------------------------------------- */
+/* Small helpers                                                             */
+/* ------------------------------------------------------------------------- */
+
+static bool file_exists(const char *path)
+{
+    easy_stat_t st;
+    return path && *path && easy_stat(path, &st) == 0;
+}
+
+static bool directory_exists(const char *path)
+{
+    easy_stat_t st;
+    if (!path || !*path) return false;
+    if (easy_stat(path, &st) != 0) return false;
+#ifdef _WIN32
+    return (st.st_mode & _S_IFDIR) != 0;
+#else
+    return S_ISDIR(st.st_mode);
+#endif
+}
+
+static void join_path(char *out, size_t out_size, const char *a, const char *b)
+{
+    if (!b || !*b) { snprintf(out, out_size, "%s", a); return; }
+    size_t n = a ? strlen(a) : 0;
+    if (n > 0 && (a[n - 1] == '/' || a[n - 1] == '\\')) snprintf(out, out_size, "%s%s", a, b);
+    else snprintf(out, out_size, "%s/%s", a ? a : "", b);
+}
+
+static bool ensure_dir(const char *path)
+{
+    if (directory_exists(path)) return true;
+    char work[MAX_PATH_LEN];
+    snprintf(work, sizeof(work), "%s", path);
+    size_t n = strlen(work);
+    while (n > 1 && (work[n - 1] == '/' || work[n - 1] == '\\')) work[--n] = '\0';
+    for (char *p = work + 1; *p; ++p) {
+        if (*p == '/' || *p == '\\') {
+            char saved = *p;
+            *p = '\0';
+            bool drive = (strlen(work) == 2 && work[1] == ':');
+            if (!drive && !directory_exists(work)) easy_mkdir(work);
+            *p = saved;
+        }
+    }
+    if (!directory_exists(work)) easy_mkdir(work);
+    return directory_exists(work);
+}
+
+static bool remove_tree(const char *path)
+{
+    if (!directory_exists(path)) return true;
+#ifdef _WIN32
+    char pattern[MAX_PATH_LEN + 4];
+    snprintf(pattern, sizeof(pattern), "%s/*", path);
+    struct _finddata_t data;
+    intptr_t handle = _findfirst(pattern, &data);
+    if (handle != -1) {
+        do {
+            if (strcmp(data.name, ".") == 0 || strcmp(data.name, "..") == 0) continue;
+            char child[MAX_PATH_LEN];
+            join_path(child, sizeof(child), path, data.name);
+            if (data.attrib & _A_SUBDIR) remove_tree(child);
+            else remove(child);
+        } while (_findnext(handle, &data) == 0);
+        _findclose(handle);
+    }
+    return easy_rmdir(path) == 0;
+#else
+    DIR *dir = opendir(path);
+    if (dir) {
+        struct dirent *entry;
+        while ((entry = readdir(dir)) != NULL) {
+            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+            char child[MAX_PATH_LEN];
+            join_path(child, sizeof(child), path, entry->d_name);
+            struct stat st;
+            if (lstat(child, &st) == 0) {
+                if (S_ISDIR(st.st_mode)) remove_tree(child);
+                else easy_unlink(child);
+            }
+        }
+        closedir(dir);
+    }
+    return easy_rmdir(path) == 0;
+#endif
+}
+
+static const char *tr(bool english, const char *zh, const char *en)
+{
+    return english ? en : zh;
+}
+
+static void app_set_toast(App *app, const char *message, Uint32 duration_ms)
+{
+    snprintf(app->toast, sizeof(app->toast), "%s", message ? message : "");
+    app->toast_until = SDL_GetTicks() + duration_ms;
+    app->dirty = true;
+}
+
+static void app_favorites_path(const App *app, char *out, size_t out_size)
+{
+    join_path(out, out_size, app->save_dir, "favorites.txt");
+}
+
+static void app_load_favorites(App *app)
+{
+    app->favorites[0] = '\0';
+    char path[MAX_PATH_LEN];
+    app_favorites_path(app, path, sizeof(path));
+    FILE *file = fopen(path, "rb");
+    if (!file) return;
+    size_t got = fread(app->favorites, 1, sizeof(app->favorites) - 1, file);
+    app->favorites[got] = '\0';
+    fclose(file);
+}
+
+static void app_write_favorites(const App *app)
+{
+    char path[MAX_PATH_LEN];
+    app_favorites_path(app, path, sizeof(path));
+    FILE *file = fopen(path, "wb");
+    if (!file) return;
+    size_t length = strlen(app->favorites);
+    fwrite(app->favorites, 1, length, file);
+    fclose(file);
+}
+
+static void favorites_remove(App *app, const char *relative)
+{
+    char next[FAVORITES_MAX];
+    next[0] = '\0';
+    size_t used = 0;
+    size_t target = strlen(relative);
+    const char *p = app->favorites;
+    while (*p) {
+        const char *newline = strchr(p, '\n');
+        size_t length = newline ? (size_t)(newline - p) : strlen(p);
+        if (!(length == target && strncmp(p, relative, length) == 0)) {
+            if (used + length + 2 < sizeof(next)) {
+                memcpy(next + used, p, length);
+                used += length;
+                next[used++] = '\n';
+                next[used] = '\0';
+            }
+        }
+        if (!newline) break;
+        p = newline + 1;
+    }
+    snprintf(app->favorites, sizeof(app->favorites), "%s", next);
+    app_write_favorites(app);
+}
+
+static void app_toggle_favorite(App *app, bool add)
+{
+    if (app->logic.program_focus < 0 || app->logic.program_focus >= app->programs.count) return;
+    const Program *program = &app->programs.items[app->logic.program_focus];
+    bool present = program_is_favorite(app->favorites, program);
+    char message[512];
+    if (add && present) {
+        snprintf(message, sizeof(message), tr(app->english, "“%s”已在收藏中", "\"%s\" is already a favorite"), program->name);
+        app_set_toast(app, message, 2000);
+        return;
+    }
+    if (!add && !present) {
+        snprintf(message, sizeof(message), tr(app->english, "“%s”尚未收藏", "\"%s\" is not a favorite"), program->name);
+        app_set_toast(app, message, 2000);
+        return;
+    }
+    if (add) {
+        size_t used = strlen(app->favorites);
+        size_t need = strlen(program->rel_path) + 1;
+        if (used + need + 1 >= sizeof(app->favorites)) {
+            app_set_toast(app, tr(app->english, "收藏列表已满", "Favorites list is full"), 2500);
+            return;
+        }
+        memcpy(app->favorites + used, program->rel_path, need - 1);
+        app->favorites[used + need - 1] = '\n';
+        app->favorites[used + need] = '\0';
+        app_write_favorites(app);
+    } else {
+        favorites_remove(app, program->rel_path);
+    }
+    snprintf(message, sizeof(message), add ? tr(app->english, "已收藏“%s”", "Added \"%s\" to favorites")
+                                          : tr(app->english, "已取消收藏“%s”", "Removed \"%s\" from favorites"),
+             program->name);
+    app_set_toast(app, message, 2200);
+}
+
+static void app_delete_program(App *app, int index)
+{
+    if (index < 0 || index >= app->programs.count) return;
+    Program program = app->programs.items[index];
+    if (remove(program.path) != 0) {
+        char message[512];
+        snprintf(message, sizeof(message), tr(app->english, "无法删除 %s", "Could not delete %s"), program.name);
+        app_set_toast(app, message, 3500);
+        return;
+    }
+    favorites_remove(app, program.rel_path);
+    char message[512];
+    snprintf(message, sizeof(message), tr(app->english, "已删除 %s", "Deleted %s"), program.name);
+    app_set_toast(app, message, 2600);
+}
+
+static void discover_programs(App *app)
+{
+    const char *root = app->forced_root[0] ? app->forced_root : app->data_root;
+    snprintf(app->jar_root, sizeof(app->jar_root), "%s", root);
+    programs_scan(root, &app->programs);
+    programs_sort(&app->programs, app->settings.sort_mode);
+}
+
+static int find_last_program(const App *app)
+{
+    if (!app->settings.last_jar[0]) return -1;
+    int idx = program_find_relative(&app->programs, app->settings.last_jar);
+    if (idx >= 0) return idx;
+    const char *base = strrchr(app->settings.last_jar, '/');
+    base = base ? base + 1 : app->settings.last_jar;
+    for (int i = 0; i < app->programs.count; ++i) {
+        if (strcmp(app->programs.items[i].name, base) == 0) return i;
+    }
+    return -1;
+}
+
+static void app_refresh_programs(App *app, bool keep_focus)
+{
+    char kept[512];
+    kept[0] = '\0';
+    if (keep_focus && app->logic.program_focus >= 0 && app->logic.program_focus < app->programs.count) {
+        snprintf(kept, sizeof(kept), "%s", app->programs.items[app->logic.program_focus].rel_path);
+    }
+    discover_programs(app);
+    int focus = kept[0] ? program_find_relative(&app->programs, kept) : -1;
+    if (focus < 0) focus = find_last_program(app);
+    if (focus < 0) focus = 0;
+    logic_update_program_count(&app->logic, app->programs.count);
+    app->logic.program_focus = focus;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Paths, settings and the bundled runtime                                   */
+/* ------------------------------------------------------------------------- */
+
+/* Finds the Java launcher and the toolset directory (host + API jars).
+ * Order: EASYJ2ME_JAVA, JAVA_HOME, GIZLET_TOOLSET_* mounts, PATH (the shared
+ * runtime-java package exports bin/java), then the local runtime/ tree. */
+static void app_resolve_java(App *app)
+{
+    char candidate[MAX_PATH_LEN];
+    if (!app->toolset_dir[0]) snprintf(app->toolset_dir, sizeof(app->toolset_dir), "%s/runtime", app->app_dir);
+
+    const char *env_java = getenv("EASYJ2ME_JAVA");
+    if (env_java && *env_java && file_exists(env_java)) snprintf(app->java_bin, sizeof(app->java_bin), "%s", env_java);
+
+    if (!app->java_bin[0]) {
+        const char *home = getenv("JAVA_HOME");
+        if (home && *home) {
+#ifdef _WIN32
+            snprintf(candidate, sizeof(candidate), "%s/bin/java.exe", home);
+#else
+            snprintf(candidate, sizeof(candidate), "%s/bin/java", home);
+#endif
+            if (file_exists(candidate)) snprintf(app->java_bin, sizeof(app->java_bin), "%s", candidate);
+        }
+    }
+    if (!app->java_bin[0]) {
+        for (char **env = environ; env && *env; ++env) {
+            if (strncmp(*env, "GIZLET_TOOLSET_", 15) != 0) continue;
+            const char *value = strchr(*env, '=');
+            if (!value || !value[1]) continue;
+#ifdef _WIN32
+            snprintf(candidate, sizeof(candidate), "%s\\bin\\java.exe", value + 1);
+#else
+            snprintf(candidate, sizeof(candidate), "%s/bin/java", value + 1);
+#endif
+            if (file_exists(candidate)) {
+                snprintf(app->java_bin, sizeof(app->java_bin), "%s", candidate);
+                snprintf(app->toolset_dir, sizeof(app->toolset_dir), "%s", value + 1);
+                break;
+            }
+        }
+    }
+    if (!app->java_bin[0]) {
+        const char *path = getenv("PATH");
+        while (path && *path && !app->java_bin[0]) {
+            size_t n = strcspn(path, ";:");
+            if (n > 0 && n + 16 < sizeof(candidate)) {
+                memcpy(candidate, path, n);
+                candidate[n] = '\0';
+#ifdef _WIN32
+                join_path(app->java_resolved_tmp, sizeof(app->java_resolved_tmp), candidate, "java.exe");
+#else
+                join_path(app->java_resolved_tmp, sizeof(app->java_resolved_tmp), candidate, "java");
+#endif
+                if (file_exists(app->java_resolved_tmp)) {
+                    snprintf(app->java_bin, sizeof(app->java_bin), "%s", app->java_resolved_tmp);
+                }
+            }
+            path += n;
+            while (*path == ';' || *path == ':') ++path;
+        }
+    }
+    if (!app->java_bin[0]) {
+#ifdef _WIN32
+        join_path(app->java_bin, sizeof(app->java_bin), app->app_dir, "runtime/jre/bin/java.exe");
+#else
+        join_path(app->java_bin, sizeof(app->java_bin), app->app_dir, "runtime/jre/bin/java");
+#endif
+        snprintf(app->toolset_dir, sizeof(app->toolset_dir), "%s/runtime", app->app_dir);
+    }
+}
+
+static void app_initialize_paths(App *app, const char *save_dir_arg)
+{
+    char cwd[MAX_PATH_LEN];
+    if (!easy_getcwd(cwd, sizeof(cwd))) snprintf(cwd, sizeof(cwd), ".");
+
+    const char *app_env = getenv("GIZLET_APP_DIR");
+    if (app_env && *app_env) {
+        char resolved[4096];
+        if (easy_realpath(resolved, sizeof(resolved), app_env)) snprintf(app->app_dir, sizeof(app->app_dir), "%s", resolved);
+        else snprintf(app->app_dir, sizeof(app->app_dir), "%s", app_env);
+    } else {
+        snprintf(app->app_dir, sizeof(app->app_dir), "%s", cwd);
+    }
+
+    if (save_dir_arg && *save_dir_arg) {
+        snprintf(app->save_dir, sizeof(app->save_dir), "%s", save_dir_arg);
+    } else {
+        const char *env_save = getenv("GIZLET_SAVE_DIR");
+        if (env_save && *env_save) snprintf(app->save_dir, sizeof(app->save_dir), "%s", env_save);
+        else join_path(app->save_dir, sizeof(app->save_dir), cwd, "save");
+    }
+    ensure_dir(app->save_dir);
+    join_path(app->settings_path, sizeof(app->settings_path), app->save_dir, "settings.ini");
+
+    /* J2ME games are read from a writable folder the player controls:
+     * EASYJ2ME_DATA_DIR, a -d/--data-dir argument, or <save_dir>/j2me (so the
+     * same tree works for the handheld, the desktop preview and tests). */
+    bool device = getenv("GIZLET_APP_DIR") != NULL;
+    if (device) {
+        /**
+         * The Gizlet runner mounts the package read-only, so the default game
+         * folder lives in the profile's writable save directory.  A card that
+         * already has /home/j2me is offered first when it is writable.
+         */
+        if (directory_exists("/home/j2me")) {
+            char probe[MAX_PATH_LEN];
+            join_path(probe, sizeof(probe), "/home/j2me", ".easyj2me-probe");
+            FILE *f = fopen(probe, "wb");
+            if (f) {
+                fclose(f);
+                remove(probe);
+                snprintf(app->default_data_root, sizeof(app->default_data_root), "%s", "/home/j2me");
+            }
+        }
+        if (!app->default_data_root[0]) {
+            join_path(app->default_data_root, sizeof(app->default_data_root), app->save_dir, "j2me");
+        }
+    } else {
+        join_path(app->default_data_root, sizeof(app->default_data_root), app->save_dir, "j2me");
+    }
+
+    /* Java comes from the shared runtime the Gizlet runner mounts
+     * (github.com/gizlet/runtime-java): PATH for bin/java, GIZLET_TOOLSET_* for
+     * mount points, then the local development tree.  EASYJ2ME_JAVA wins. */
+    app_resolve_java(app);
+    char host_jar[MAX_PATH_LEN];
+    char api_jar[MAX_PATH_LEN];
+#ifdef _WIN32
+    join_path(host_jar, sizeof(host_jar), app->app_dir, "runtime/easyj2me-host.jar");
+    join_path(api_jar, sizeof(api_jar), app->app_dir, "runtime/j2me-cli.jar");
+    snprintf(app->classpath, sizeof(app->classpath), "%s;%s", host_jar, api_jar);
+#else
+    join_path(host_jar, sizeof(host_jar), app->toolset_dir, "easyj2me-host.jar");
+    join_path(api_jar, sizeof(api_jar), app->toolset_dir, "j2me-cli.jar");
+    snprintf(app->classpath, sizeof(app->classpath), "%s:%s", host_jar, api_jar);
+#endif
+}
+
+static void app_resolve_data_root(App *app, const char *data_dir_arg, bool force_default)
+{
+    if (data_dir_arg && *data_dir_arg) {
+        if (ensure_dir(data_dir_arg)) snprintf(app->data_root, sizeof(app->data_root), "%s", data_dir_arg);
+    } else if (!force_default && getenv("EASYJ2ME_DATA_DIR") && *getenv("EASYJ2ME_DATA_DIR")) {
+        if (ensure_dir(getenv("EASYJ2ME_DATA_DIR"))) snprintf(app->data_root, sizeof(app->data_root), "%s", getenv("EASYJ2ME_DATA_DIR"));
+    } else if (!force_default && app->settings.data_dir[0] && directory_exists(app->settings.data_dir)) {
+        snprintf(app->data_root, sizeof(app->data_root), "%s", app->settings.data_dir);
+    }
+    if (!app->data_root[0] || !directory_exists(app->data_root)) {
+        snprintf(app->data_root, sizeof(app->data_root), "%s", app->default_data_root);
+    }
+    ensure_dir(app->data_root);
+    ensure_dir(app->default_data_root);
+    snprintf(app->settings.data_dir, sizeof(app->settings.data_dir), "%s",
+             strcmp(app->data_root, app->default_data_root) == 0 ? "" : app->data_root);
+}
+
+static void app_check_runtime(App *app)
+{
+    char host_jar[MAX_PATH_LEN];
+    join_path(host_jar, sizeof(host_jar), app->app_dir, "runtime/easyj2me-host.jar");
+    char api_jar[MAX_PATH_LEN];
+    join_path(api_jar, sizeof(api_jar), app->app_dir, "runtime/j2me-cli.jar");
+    app->runtime_available = file_exists(app->java_bin) && file_exists(host_jar) && file_exists(api_jar);
+    if (!app->runtime_available) {
+        snprintf(app->runtime_error, sizeof(app->runtime_error), "%s%s%s\n%s",
+                 file_exists(app->java_bin) ? "" : tr(app->english, "缺少 Java 运行时；", "missing Java runtime; "),
+                 file_exists(host_jar) ? "" : tr(app->english, "缺少模拟器核心；", "missing host jar; "),
+                 file_exists(api_jar) ? "" : tr(app->english, "缺少 J2ME 类库", "missing J2ME library"),
+                 app->app_dir);
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Java host lifetime                                                        */
+/* ------------------------------------------------------------------------- */
+
+static void host_clear_all(App *app)
+{
+    if (app->host_started) host_stop();
+    app->host_started = false;
+    app->host_failed = false;
+    app->host_status_ready = false;
+    app->host_status_ok = false;
+    memset(&app->host_status, 0, sizeof(app->host_status));
+    app->host_error[0] = '\0';
+}
+
+static bool host_launch(App *app, const char *jar_path, char *error, size_t error_size)
+{
+    host_clear_all(app);
+    if (!app->runtime_available) {
+        snprintf(error, error_size, "%s", app->runtime_error);
+        return false;
+    }
+    char media[MAX_PATH_LEN];
+    join_path(media, sizeof(media), app->save_dir, "session");
+    remove_tree(media);
+    if (!ensure_dir(media)) {
+        snprintf(error, error_size, "%s",
+                 tr(app->english, "无法创建临时会话目录", "Could not create the session directory"));
+        return false;
+    }
+    snprintf(app->host_media_dir, sizeof(app->host_media_dir), "%s", media);
+
+    HostPaths paths;
+    memset(&paths, 0, sizeof(paths));
+    snprintf(paths.java_bin, sizeof(paths.java_bin), "%s", app->java_bin);
+    snprintf(paths.classpath, sizeof(paths.classpath), "%s", app->classpath);
+    snprintf(paths.main_class, sizeof(paths.main_class), "%s", "org.recompile.freej2me.EasyJ2meHost");
+    snprintf(paths.java_opts, sizeof(paths.java_opts), "%s", getenv("EASYJ2ME_JAVA_OPTS") ? getenv("EASYJ2ME_JAVA_OPTS") : "");
+    snprintf(paths.media_dir, sizeof(paths.media_dir), "%s", media);
+    snprintf(paths.work_dir, sizeof(paths.work_dir), "%s", app->data_root);
+    snprintf(paths.jar_path, sizeof(paths.jar_path), "%s", jar_path);
+    paths.lcd_width = HOST_LCD_WIDTH;
+    paths.lcd_height = HOST_LCD_HEIGHT;
+
+    HostStatus status;
+    memset(&status, 0, sizeof(status));
+    if (!host_start(&paths, &status)) {
+        snprintf(error, error_size, "%s", status.message[0] ? status.message : tr(app->english, "Java 运行时启动失败", "Java runtime failed to start"));
+        app->host_failed = true;
+        return false;
+    }
+    app->host_started = true;
+    app->host_start_ms = SDL_GetTicks64();
+    memset(app->lcd_pixels, 0, sizeof(app->lcd_pixels));
+    app->lcd_width = HOST_LCD_WIDTH;
+    app->lcd_height = HOST_LCD_HEIGHT;
+    app->frame_dirty = true;
+    return true;
+}
+
+static void app_finish_game_exit(App *app, const char *toast, Uint32 toast_ms)
+{
+    logic_set_library(&app->logic, app->programs.count);
+    app->starting_program = false;
+    host_clear_all(app);
+    memset(app->source_down, 0, sizeof(app->source_down));
+    memset(app->source_key, 0, sizeof(app->source_key));
+    app->lcd_width = HOST_LCD_WIDTH;
+    app->lcd_height = HOST_LCD_HEIGHT;
+    app->frame_dirty = false;
+    app->dirty = true;
+    if (toast && *toast) app_set_toast(app, toast, toast_ms);
+}
+
+/* True when the Java host has created its session files, i.e. it is alive
+ * and past startup argument parsing (used to poll until the first frame). */
+static bool host_session_files_ready(void)
+{
+    const char *dir = host_media_dir();
+    if (!dir || !*dir) return false;
+    char path[1200];
+    snprintf(path, sizeof(path), "%s/frame.raw", dir);
+    if (!file_exists(path)) return false;
+    snprintf(path, sizeof(path), "%s/input.bin", dir);
+    return file_exists(path);
+}
+
+static void app_take_frame(App *app)
+{
+    if (!app->host_started) return;
+    int w = app->lcd_width, h = app->lcd_height;
+    if (host_take_frame(app->lcd_pixels, &w, &h)) {
+        app->lcd_width = w > 0 ? w : HOST_LCD_WIDTH;
+        app->lcd_height = h > 0 ? h : HOST_LCD_HEIGHT;
+        app->frame_dirty = true;
+        app->dirty = true;
+    }
+}
+
+/* Waits for the host status while pumping events so the loading screen stays
+ * responsive; the call is bounded by max_wait_ms. */
+static bool app_wait_host_status(App *app, Uint32 max_wait_ms)
+{
+    Uint64 deadline = SDL_GetTicks64() + max_wait_ms;
+    while (SDL_GetTicks64() < deadline) {
+        if (host_session_files_ready()) {
+            app->host_status_ready = true;
+            app->host_status_ok = true;
+            return true;
+        }
+        if (!host_running()) {
+            snprintf(app->host_error, sizeof(app->host_error), "%s",
+                     tr(app->english, "Java 运行时未能启动", "the Java runtime did not start"));
+            return false;
+        }
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_QUIT) app->running = false;
+        }
+        easy_sleep_ms(4);
+    }
+    snprintf(app->host_error, sizeof(app->host_error), "%s",
+             tr(app->english, "启动超时", "the game did not start in time"));
+    return false;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Input                                                                     */
+/* ------------------------------------------------------------------------- */
+
+static int controller_button_to_pad(Uint8 button)
+{
+    switch (button) {
+        case SDL_CONTROLLER_BUTTON_Y: return PAD_Y;
+        /* SDL calls south "A" and east "B"; Gizlet OS is the other way round. */
+        case SDL_CONTROLLER_BUTTON_A: return logic_sdl_ab_to_pad(true);
+        case SDL_CONTROLLER_BUTTON_B: return logic_sdl_ab_to_pad(false);
+        case SDL_CONTROLLER_BUTTON_X: return PAD_X;
+        case SDL_CONTROLLER_BUTTON_DPAD_UP: return PAD_DPAD_UP;
+        case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return PAD_DPAD_DOWN;
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return PAD_DPAD_LEFT;
+        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return PAD_DPAD_RIGHT;
+        case SDL_CONTROLLER_BUTTON_LEFTSTICK: return PAD_L3;
+        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return PAD_R3;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return PAD_L1;
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return PAD_R1;
+        case SDL_CONTROLLER_BUTTON_BACK: return PAD_SELECT;
+        case SDL_CONTROLLER_BUTTON_GUIDE: return PAD_SELECT;
+        case SDL_CONTROLLER_BUTTON_START: return PAD_START;
+        default: return -1;
+    }
+}
+
+static int key_to_pad(SDL_Keycode key)
+{
+    switch (key) {
+        case SDLK_UP: return PAD_DPAD_UP;
+        case SDLK_DOWN: return PAD_DPAD_DOWN;
+        case SDLK_LEFT: return PAD_DPAD_LEFT;
+        case SDLK_RIGHT: return PAD_DPAD_RIGHT;
+        case SDLK_z: return PAD_A;
+        case SDLK_x: return PAD_B;
+        case SDLK_c: return PAD_Y;
+        case SDLK_v: return PAD_X;
+        case SDLK_RETURN: case SDLK_KP_ENTER: return PAD_START;
+        case SDLK_BACKSPACE: case SDLK_TAB: return PAD_SELECT;
+        case SDLK_ESCAPE: return PAD_B;
+        case SDLK_q: return PAD_L1;
+        case SDLK_e: return PAD_R1;
+        case SDLK_f: return PAD_L2;
+        case SDLK_r: return PAD_R2;
+        case SDLK_SPACE: return PAD_L3;
+        case SDLK_i: return PAD_LSTICK_UP;
+        case SDLK_k: return PAD_LSTICK_DOWN;
+        case SDLK_j: return PAD_LSTICK_LEFT;
+        case SDLK_l: return PAD_LSTICK_RIGHT;
+        case SDLK_u: return PAD_RSTICK_LEFT;
+        case SDLK_o: return PAD_RSTICK_RIGHT;
+        case SDLK_g: return PAD_R3;
+        default: return -1;
+    }
+}
+
+static void app_send_source(App *app, int source, bool pressed)
+{
+    if (source < 0 || source >= MAP_SOURCE_COUNT || !app->host_started) return;
+    if (pressed) {
+        if (app->source_down[source]) return;
+        int target = settings_selected_mapping(&app->settings, source);
+        int key = target == J2ME_TARGET_NONE ? 0 : settings_target_keycode(target);
+        app->source_down[source] = true;
+        app->source_key[source] = key;
+        if (key) host_send_key(key, true);
+    } else {
+        if (!app->source_down[source]) return;
+        int key = app->source_key[source];
+        app->source_down[source] = false;
+        app->source_key[source] = 0;
+        if (key) host_send_key(key, false);
+    }
+}
+
+static void app_release_all_sources(App *app)
+{
+    for (int i = 0; i < MAP_SOURCE_COUNT; ++i) app_send_source(app, i, false);
+}
+
+/* Quantizes one stick into eight 45-degree sectors and presses the matching
+ * virtual buttons.  Opposite directions are released first so a stick can
+ * never hold both. */
+static void app_handle_axis(App *app, Sint16 x, Sint16 y, bool left)
+{
+    int sector = -1;
+    int ax = abs((int)x), ay = abs((int)y);
+    int mag = ax > ay ? ax : ay;
+    if (mag >= 12000) {
+        if (ax * 2 > ay * 3) sector = x > 0 ? 0 : 2;
+        else if (ay * 2 > ax * 3) sector = y > 0 ? 1 : 3;
+        else if (x > 0 && y > 0) sector = 4;
+        else if (x > 0 && y < 0) sector = 5;
+        else if (x < 0 && y > 0) sector = 6;
+        else sector = 7;
+    }
+    int *cur = left ? &app->left_sector : &app->right_sector;
+    if (sector == *cur) return;
+    *cur = sector;
+    int up = left ? PAD_LSTICK_UP : PAD_RSTICK_UP;
+    int down = left ? PAD_LSTICK_DOWN : PAD_RSTICK_DOWN;
+    int lft = left ? PAD_LSTICK_LEFT : PAD_RSTICK_LEFT;
+    int rgt = left ? PAD_LSTICK_RIGHT : PAD_RSTICK_RIGHT;
+    bool u = (sector == 3 || sector == 4 || sector == 5);
+    bool d = (sector == 1 || sector == 6 || sector == 7);
+    bool l = (sector == 2 || sector == 5 || sector == 6);
+    bool r = (sector == 0 || sector == 4 || sector == 7);
+    if (u) app_send_source(app, down, false);
+    if (d) app_send_source(app, up, false);
+    if (l) app_send_source(app, rgt, false);
+    if (r) app_send_source(app, lft, false);
+    app_send_source(app, up, u);
+    app_send_source(app, lft, l);
+    app_send_source(app, down, d);
+    app_send_source(app, rgt, r);
+}
+
+static void app_directory_fill(App *app)
+{
+    DirectoryBrowser *b = &app->directory;
+    b->count = 0;
+    b->error[0] = '\0';
+    b->entries[b->count].kind = DIRECTORY_ENTRY_APPLY;
+    b->entries[b->count].path[0] = '\0';
+    b->count++;
+    b->entries[b->count].kind = DIRECTORY_ENTRY_PARENT;
+    b->entries[b->count].path[0] = '\0';
+    b->count++;
+    b->entries[b->count].kind = DIRECTORY_ENTRY_DEFAULT;
+    b->entries[b->count].path[0] = '\0';
+    b->count++;
+    int first_sub = b->count;
+#ifdef _WIN32
+    char pattern[MAX_PATH_LEN + 4];
+    snprintf(pattern, sizeof(pattern), "%s/*", b->current);
+    struct _finddata_t data;
+    intptr_t h = _findfirst(pattern, &data);
+    if (h != -1) {
+        do {
+            if (strcmp(data.name, ".") == 0 || strcmp(data.name, "..") == 0) continue;
+            if (!(data.attrib & _A_SUBDIR) || (data.attrib & _A_REPARSE_POINT)) continue;
+            if (b->count >= DIRECTORY_MAX_ENTRIES) break;
+            native_to_utf8(data.name, b->entries[b->count].name, sizeof(b->entries[b->count].name));
+            join_path(b->entries[b->count].path, sizeof(b->entries[b->count].path), b->current, data.name);
+            b->entries[b->count].kind = DIRECTORY_ENTRY_SUBDIR;
+            b->count++;
+        } while (_findnext(h, &data) == 0);
+        _findclose(h);
+    }
+#else
+    DIR *dir = opendir(b->current);
+    if (dir) {
+        struct dirent *entry;
+        while (b->count < DIRECTORY_MAX_ENTRIES && (entry = readdir(dir)) != NULL) {
+            if (entry->d_name[0] == '.') continue;
+            char child[MAX_PATH_LEN];
+            join_path(child, sizeof(child), b->current, entry->d_name);
+            struct stat st;
+            /* lstat keeps symlinks out: the picker never follows a cycle. */
+            if (lstat(child, &st) == 0 && S_ISDIR(st.st_mode)) {
+                snprintf(b->entries[b->count].name, sizeof(b->entries[b->count].name), "%s", entry->d_name);
+                snprintf(b->entries[b->count].path, sizeof(b->entries[b->count].path), "%s", child);
+                b->entries[b->count].kind = DIRECTORY_ENTRY_SUBDIR;
+                b->count++;
+            }
+        }
+        closedir(dir);
+    }
+#endif
+    for (int i = first_sub + 1; i < b->count; ++i) {
+        DirectoryEntry key = b->entries[i];
+        int j = i - 1;
+        while (j >= first_sub && easy_strcasecmp(b->entries[j].name, key.name) > 0) {
+            b->entries[j + 1] = b->entries[j];
+            --j;
+        }
+        b->entries[j + 1] = key;
+    }
+    logic_set_directory_count(&app->logic, b->count);
+}
+
+static void app_execute_effects(App *app, LogicEffects *effects)
+{
+    for (int i = 0; i < effects->count; ++i) {
+        const LogicEffect *effect = &effects->items[i];
+        switch (effect->kind) {
+            case LOGIC_EFFECT_J2ME_EVENT:
+                if (app->host_started) host_send_key(effect->value, effect->pressed != 0);
+                break;
+            case LOGIC_EFFECT_SAVE_SETTINGS:
+                settings_save(&app->settings, app->settings_path);
+                app->frame_cap = settings_frame_cap(app->settings.frame_rate);
+                break;
+            case LOGIC_EFFECT_LOAD_PROGRAM:
+                if (effect->value >= 0 && effect->value < app->programs.count) {
+                    if (app->capture_mode) {
+                        app->logic.program_focus = effect->value;
+                    } else {
+                        snprintf(app->starting_name, sizeof(app->starting_name), "%s", app->programs.items[effect->value].name);
+                        app->pending_load_index = effect->value;
+                    }
+                }
+                break;
+            case LOGIC_EFFECT_EXIT_GAME:
+                app_finish_game_exit(app, NULL, 0);
+                break;
+            case LOGIC_EFFECT_EXIT_APP:
+                app->running = false;
+                break;
+            case LOGIC_EFFECT_DIRECTORY_OPEN:
+                snprintf(app->directory.current, sizeof(app->directory.current), "%s", app->data_root);
+                ensure_dir(app->directory.current);
+                app_directory_fill(app);
+                app->logic.dir_focus = 0;
+                break;
+            case LOGIC_EFFECT_DIRECTORY_ACTIVATE: {
+                DirectoryBrowser *b = &app->directory;
+                int idx = effect->value;
+                if (idx < 0 || idx >= b->count) break;
+                DirectoryEntry *entry = &b->entries[idx];
+                if (entry->kind == DIRECTORY_ENTRY_APPLY) {
+                    snprintf(app->data_root, sizeof(app->data_root), "%s", b->current);
+                    snprintf(app->settings.data_dir, sizeof(app->settings.data_dir), "%s",
+                             strcmp(app->data_root, app->default_data_root) == 0 ? "" : app->data_root);
+                    settings_save(&app->settings, app->settings_path);
+                    app_refresh_programs(app, false);
+                    app->logic.overlay = OVERLAY_NONE;
+                    char message[560];
+                    snprintf(message, sizeof(message), tr(app->english, "J2ME 目录：%s", "J2ME directory: %s"), app->data_root);
+                    app_set_toast(app, message, 3500);
+                } else if (entry->kind == DIRECTORY_ENTRY_DEFAULT) {
+                    snprintf(app->data_root, sizeof(app->data_root), "%s", app->default_data_root);
+                    ensure_dir(app->data_root);
+                    app->settings.data_dir[0] = '\0';
+                    settings_save(&app->settings, app->settings_path);
+                    app_refresh_programs(app, false);
+                    app->logic.overlay = OVERLAY_NONE;
+                    char message[560];
+                    snprintf(message, sizeof(message), tr(app->english, "默认 J2ME 目录：%s", "Default J2ME directory: %s"), app->data_root);
+                    app_set_toast(app, message, 3500);
+                } else if (entry->kind == DIRECTORY_ENTRY_PARENT) {
+                    char parent[MAX_PATH_LEN];
+                    snprintf(parent, sizeof(parent), "%s", b->current);
+                    size_t n = strlen(parent);
+                    while (n > 1 && parent[n - 1] == '/') parent[--n] = '\0';
+                    char *slash = strrchr(parent, '/');
+                    if (slash && slash > parent) *slash = '\0';
+                    else if (slash == parent) parent[1] = '\0';
+                    if (strcmp(parent, b->current) != 0 && directory_exists(parent)) {
+                        snprintf(b->current, sizeof(b->current), "%s", parent);
+                        app_directory_fill(app);
+                        app->logic.dir_focus = 0;
+                    }
+                } else if (entry->kind == DIRECTORY_ENTRY_SUBDIR && directory_exists(entry->path)) {
+                    snprintf(b->current, sizeof(b->current), "%s", entry->path);
+                    app_directory_fill(app);
+                    app->logic.dir_focus = 0;
+                }
+                break;
+            }
+            case LOGIC_EFFECT_REFRESH_PROGRAMS:
+                if (effect->value == 0xAB0) {
+                    app->about_overlay = true;
+                } else {
+                    app_refresh_programs(app, true);
+                    app_set_toast(app, tr(app->english, "游戏列表已刷新", "List refreshed"), 1800);
+                }
+                break;
+            case LOGIC_EFFECT_SET_FAVORITE:
+                app_toggle_favorite(app, effect->value != 0);
+                break;
+            case LOGIC_EFFECT_SET_PROGRAM_SORT: {
+                char kept[512];
+                kept[0] = '\0';
+                if (app->logic.program_focus >= 0 && app->logic.program_focus < app->programs.count) {
+                    snprintf(kept, sizeof(kept), "%s", app->programs.items[app->logic.program_focus].rel_path);
+                }
+                programs_sort(&app->programs, effect->value);
+                int focus = kept[0] ? program_find_relative(&app->programs, kept) : -1;
+                if (focus >= 0) app->logic.program_focus = focus;
+                break;
+            }
+            case LOGIC_EFFECT_DELETE_PROGRAM:
+                app_delete_program(app, effect->value);
+                app_refresh_programs(app, true);
+                break;
+            default:
+                break;
+        }
+    }
+    app->dirty = true;
+}
+
+static void app_handle_pad(App *app, int pad, bool pressed)
+{
+    if (app->about_overlay) {
+        if (pressed && (pad == PAD_B || pad == PAD_SELECT || pad == PAD_A)) {
+            app->about_overlay = false;
+            app->dirty = true;
+        }
+        return;
+    }
+    pad = logic_effective_pad(pad, app->swap_ab);
+    LogicEffects effects;
+    logic_handle_button(&app->logic, pad, pressed, &effects);
+    app_execute_effects(app, &effects);
+    host_flush_input();
+}
+
+static int block_mouse_events(void *userdata, SDL_Event *event)
+{
+    (void)userdata;
+    if (!event) return 1;
+    switch (event->type) {
+        case SDL_MOUSEMOTION:
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP:
+        case SDL_MOUSEWHEEL:
+        case SDL_FINGERDOWN:
+        case SDL_FINGERUP:
+        case SDL_FINGERMOTION:
+            return 0;
+        default:
+            return 1;
+    }
+}
+
+static void app_handle_event(App *app, SDL_Event *event)
+{
+    switch (event->type) {
+        case SDL_QUIT:
+            app->running = false;
+            break;
+        case SDL_WINDOWEVENT:
+            if (event->window.event == SDL_WINDOWEVENT_SIZE_CHANGED || event->window.event == SDL_WINDOWEVENT_RESIZED) {
+                SDL_GetWindowSize(app->window, &app->window_width, &app->window_height);
+                app->dirty = true;
+            } else if (event->window.event == SDL_WINDOWEVENT_EXPOSED || event->window.event == SDL_WINDOWEVENT_SHOWN ||
+                       event->window.event == SDL_WINDOWEVENT_RESTORED || event->window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                app->dirty = true;
+            } else if (event->window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                app->focus_release_deadline_ms = SDL_GetTicks64() + 180;
+            }
+            break;
+        case SDL_KEYDOWN: {
+            if (event->key.repeat) break;
+            if (event->key.keysym.sym == SDLK_F11) {
+                Uint32 flags = SDL_GetWindowFlags(app->window);
+                SDL_SetWindowFullscreen(app->window, (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+                break;
+            }
+            int pad = key_to_pad(event->key.keysym.sym);
+            if (pad >= 0) app_handle_pad(app, pad, true);
+            break;
+        }
+        case SDL_KEYUP: {
+            int pad = key_to_pad(event->key.keysym.sym);
+            if (pad >= 0) app_handle_pad(app, pad, false);
+            break;
+        }
+        case SDL_CONTROLLERBUTTONDOWN: {
+            int pad = controller_button_to_pad(event->cbutton.button);
+            if (pad >= 0) app_handle_pad(app, pad, true);
+            break;
+        }
+        case SDL_CONTROLLERBUTTONUP: {
+            int pad = controller_button_to_pad(event->cbutton.button);
+            if (pad >= 0) app_handle_pad(app, pad, false);
+            break;
+        }
+        case SDL_CONTROLLERAXISMOTION:
+            if (event->caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) app->left_ax_x = event->caxis.value;
+            else if (event->caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) app->left_ax_y = event->caxis.value;
+            else if (event->caxis.axis == SDL_CONTROLLER_AXIS_RIGHTX) app->right_ax_x = event->caxis.value;
+            else if (event->caxis.axis == SDL_CONTROLLER_AXIS_RIGHTY) app->right_ax_y = event->caxis.value;
+            else if (event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) app_send_source(app, PAD_L2, event->caxis.value > 12000);
+            else if (event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) app_send_source(app, PAD_R2, event->caxis.value > 12000);
+            if (app->logic.screen != APP_SCREEN_RUNNING || app->logic.overlay != OVERLAY_NONE) {
+                app->left_sector = -1;
+                app->right_sector = -1;
+                app_release_all_sources(app);
+            } else {
+                app_handle_axis(app, app->left_ax_x, app->left_ax_y, true);
+                app_handle_axis(app, app->right_ax_x, app->right_ax_y, false);
+            }
+            break;
+        case SDL_CONTROLLERDEVICEADDED:
+            if (!app->controller && SDL_IsGameController(event->cdevice.which)) {
+                app->controller = SDL_GameControllerOpen(event->cdevice.which);
+            }
+            break;
+        case SDL_CONTROLLERDEVICEREMOVED:
+            if (app->controller && event->cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(app->controller))) {
+                SDL_GameControllerClose(app->controller);
+                app->controller = NULL;
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Audio                                                                     */
+/* ------------------------------------------------------------------------- */
+
+static void audio_callback(void *userdata, Uint8 *stream, int len)
+{
+    App *app = (App *)userdata;
+    int got = 0;
+    unsigned char buffer[4096];
+    int want = len > (int)sizeof(buffer) ? (int)sizeof(buffer) : len;
+    if (app->host_started) got = host_read_audio(buffer, want);
+    if (got <= 0) {
+        memset(stream, 0, (size_t)len);
+        return;
+    }
+    int volume = app->settings.volume;
+    if (volume >= 100) {
+        memcpy(stream, buffer, (size_t)got);
+    } else {
+        const short *src = (const short *)buffer;
+        short *dst = (short *)stream;
+        int samples = got / 2;
+        for (int i = 0; i < samples; ++i) dst[i] = (short)((int)src[i] * volume / 100);
+        got &= ~1;
+    }
+    if (got < len) memset(stream + got, 0, (size_t)(len - got));
+}
+
+static void audio_open(App *app)
+{
+    SDL_AudioSpec want;
+    SDL_AudioSpec have;
+    SDL_zero(want);
+    want.freq = HOST_AUDIO_RATE;
+    want.format = AUDIO_S16LSB;
+    want.channels = 2;
+    want.samples = 512;
+    want.callback = audio_callback;
+    want.userdata = app;
+    app->audio_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    if (app->audio_dev != 0) SDL_PauseAudioDevice(app->audio_dev, 0);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Rendering, loading and capture                                            */
+/* ------------------------------------------------------------------------- */
+
+static void render_scene(App *app)
+{
+    J2meUi *ui = &app->ui;
+    int draw_w = app->window_width, draw_h = app->window_height;
+    int out_w = draw_w, out_h = draw_h;
+    if (!app->capture_mode && SDL_GetRendererOutputSize(app->renderer, &out_w, &out_h) == 0 && out_w > 0 && out_h > 0) {
+        draw_w = out_w;
+        draw_h = out_h;
+        app->window_width = draw_w;
+        app->window_height = draw_h;
+    }
+    ui->width = draw_w > 0 ? draw_w : 640;
+    ui->height = draw_h > 0 ? draw_h : 480;
+
+    const Settings *settings = &app->settings;
+    float inv = 1.0f / ui->scale;
+    /* The UI (ui_scale) is relative to 640x480; layout_viewport() works in
+     * logical coordinates, so give it the logical window and scale back below. */
+    int logical_w = (int)lroundf((float)ui->width * inv);
+    int logical_h = (int)lroundf((float)ui->height * inv);
+    LcdViewport view = layout_viewport(logical_w, logical_h, app->lcd_width, app->lcd_height, settings);
+    float offset_x = (logical_w - 640.0f) * 0.5f;
+    if (offset_x < 0.0f) offset_x = 0.0f;
+    float offset_y = (logical_h - 480.0f) * 0.5f;
+    if (offset_y < 0.0f) offset_y = 0.0f;
+
+    UiScene scene;
+    memset(&scene, 0, sizeof(scene));
+    scene.settings = settings;
+    scene.logic = &app->logic;
+    scene.programs = &app->programs;
+    scene.directory = &app->directory;
+    scene.favorites = app->favorites;
+    scene.data_root = app->data_root;
+    scene.default_data_root = app->default_data_root;
+    scene.version = EASYJ2ME_VERSION;
+    scene.toast = app->toast;
+    scene.toast_visible = app->toast[0] && !SDL_TICKS_PASSED(SDL_GetTicks(), app->toast_until);
+    scene.starting_program = app->starting_program;
+    scene.starting_name = app->starting_name;
+    scene.runtime_ready = app->runtime_available;
+    scene.runtime_error = app->runtime_error;
+    scene.about_overlay = app->about_overlay;
+    scene.lcd_texture = app->lcd_texture;
+    scene.lcd_width = app->lcd_width;
+    scene.lcd_height = app->lcd_height;
+    scene.lcd_scale_w = ui->width;
+    scene.lcd_scale_h = ui->height;
+    scene.lcd_angle = view.angle;
+    scene.lcd_dst_x = (int)lroundf(view.dst_x + offset_x);
+    scene.lcd_dst_y = (int)lroundf(view.dst_y + offset_y);
+    scene.lcd_dst_w = (int)lroundf(view.dst_w);
+    scene.lcd_dst_h = (int)lroundf(view.dst_h);
+    scene.lcd_center_x = (int)lroundf(view.center_x + offset_x);
+    scene.lcd_center_y = (int)lroundf(view.center_y + offset_y);
+
+    if (app->frame_dirty && app->lcd_texture) {
+        SDL_UpdateTexture(app->lcd_texture, NULL, app->lcd_pixels, HOST_LCD_WIDTH * 2);
+        app->frame_dirty = false;
+    }
+
+    ui_draw_scene(ui, &scene);
+    SDL_RenderPresent(app->renderer);
+    app->last_present_ms = SDL_GetTicks();
+}
+
+static bool save_screenshot(App *app, const char *path)
+{
+    int w = 0, h = 0;
+    if (SDL_GetRendererOutputSize(app->renderer, &w, &h) != 0) return false;
+    unsigned char *pixels = (unsigned char *)malloc((size_t)w * (size_t)h * 4);
+    if (!pixels) return false;
+    if (SDL_RenderReadPixels(app->renderer, NULL, SDL_PIXELFORMAT_ARGB8888, pixels, w * 4) != 0) {
+        free(pixels);
+        return false;
+    }
+    SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormatFrom(pixels, w, h, 32, w * 4, SDL_PIXELFORMAT_ARGB8888);
+    bool ok = surface && SDL_SaveBMP(surface, path) == 0;
+    if (surface) SDL_FreeSurface(surface);
+    free(pixels);
+    return ok;
+}
+
+static void app_start_program(App *app, int index)
+{
+    if (index < 0 || index >= app->programs.count) return;
+    const Program *program = &app->programs.items[index];
+    app->starting_program = true;
+    snprintf(app->starting_name, sizeof(app->starting_name), "%s", program->name);
+    app->dirty = true;
+    render_scene(app);
+
+    char error[512];
+    error[0] = '\0';
+    if (!host_launch(app, program->path, error, sizeof(error))) {
+        app->starting_program = false;
+        char message[640];
+        snprintf(message, sizeof(message), tr(app->english, "无法启动 %s：%s", "Could not start %s: %s"),
+                 program->name, error[0] ? error : tr(app->english, "未知错误", "unknown error"));
+        app_set_toast(app, message, 6500);
+        return;
+    }
+    bool ok = app_wait_host_status(app, 40000);
+    if (!ok) {
+        char message[720];
+        snprintf(message, sizeof(message), tr(app->english, "无法启动 %s：%s", "Could not start %s: %s"),
+                 program->name, app->host_error[0] ? app->host_error : tr(app->english, "MIDlet 未能启动", "the MIDlet did not start"));
+        host_clear_all(app);
+        app->starting_program = false;
+        app_set_toast(app, message, 7500);
+        return;
+    }
+    app->starting_program = false;
+    snprintf(app->settings.last_jar, sizeof(app->settings.last_jar), "%s", program->rel_path);
+    settings_save(&app->settings, app->settings_path);
+    logic_set_running(&app->logic);
+    app->pending_load_index = -1;
+    app_take_frame(app);
+    app->dirty = true;
+    render_scene(app);
+}
+
+/* Deterministic Store capture scenes. */
+static void capture_tap(AppLogic *logic, int pad)
+{
+    LogicEffects fx;
+    logic_handle_button(logic, pad, true, &fx);
+    logic_handle_button(logic, pad, false, &fx);
+}
+
+static void prepare_capture_scenario(App *app)
+{
+    const char *scenario = app->scenario;
+    if (strcmp(scenario, "menu") == 0) {
+        capture_tap(&app->logic, PAD_SELECT);
+    } else if (strcmp(scenario, "display") == 0) {
+        capture_tap(&app->logic, PAD_SELECT);
+        capture_tap(&app->logic, PAD_A);
+        capture_tap(&app->logic, PAD_DPAD_DOWN);
+    } else if (strcmp(scenario, "phone") == 0) {
+        capture_tap(&app->logic, PAD_SELECT);
+        capture_tap(&app->logic, PAD_DPAD_DOWN);
+        capture_tap(&app->logic, PAD_DPAD_DOWN);
+        capture_tap(&app->logic, PAD_A);
+        capture_tap(&app->logic, PAD_DPAD_DOWN);
+    } else if (strcmp(scenario, "mapping") == 0) {
+        capture_tap(&app->logic, PAD_SELECT);
+        capture_tap(&app->logic, PAD_DPAD_DOWN);
+        capture_tap(&app->logic, PAD_A);
+        for (int i = 0; i < 27; ++i) capture_tap(&app->logic, PAD_DPAD_DOWN);
+    } else if (strcmp(scenario, "picker") == 0) {
+        capture_tap(&app->logic, PAD_SELECT);
+        capture_tap(&app->logic, PAD_DPAD_DOWN);
+        capture_tap(&app->logic, PAD_A);
+        for (int i = 0; i < 3; ++i) capture_tap(&app->logic, PAD_DPAD_DOWN);
+        capture_tap(&app->logic, PAD_A);
+        capture_tap(&app->logic, PAD_DPAD_DOWN);
+    } else if (strcmp(scenario, "directory") == 0) {
+        capture_tap(&app->logic, PAD_SELECT);
+        capture_tap(&app->logic, PAD_DPAD_DOWN);
+        capture_tap(&app->logic, PAD_DPAD_DOWN);
+        capture_tap(&app->logic, PAD_DPAD_DOWN);
+        app_handle_pad(app, PAD_A, true);
+        app_handle_pad(app, PAD_A, false);
+        for (int i = 0; i < 3; ++i) capture_tap(&app->logic, PAD_DPAD_DOWN);
+    } else if (strcmp(scenario, "about") == 0) {
+        capture_tap(&app->logic, PAD_SELECT);
+        for (int i = 0; i < 4; ++i) capture_tap(&app->logic, PAD_DPAD_DOWN);
+        capture_tap(&app->logic, PAD_A);
+        app->about_overlay = true;
+    } else if (strcmp(scenario, "home") == 0) {
+        if (app->programs.count > 0) {
+            app->logic.program_focus = 0;
+            app_start_program(app, 0);
+            app->logic.overlay = OVERLAY_CONFIRM_HOME;
+            host_clear_all(app);
+        }
+    } else if (strcmp(scenario, "game") == 0) {
+        if (app->programs.count > 0) {
+            app->logic.program_focus = 0;
+            app_start_program(app, 0);
+        }
+    } else if (strcmp(scenario, "library") != 0) {
+        SDL_Log("EasyJ2me: unknown capture scenario '%s'; using library", scenario);
+    }
+    app->dirty = true;
+}
+
+/* Plays a scripted key sequence against the started MIDlet for captures.
+ * Keys: F = OK/fire, U/D/L/R = directions, 0-9 = keypad, q/w = softkeys. */
+static void capture_game_pump(App *app, int frames, unsigned char *raw_copy)
+{
+    if (!app->host_started) return;
+    for (int i = 0; i < frames; ++i) {
+        host_pump_audio();
+        app_take_frame(app);
+        if (raw_copy) memcpy(raw_copy, app->lcd_pixels, sizeof(app->lcd_pixels));
+        if (app->frame_dirty && app->lcd_texture) {
+            SDL_UpdateTexture(app->lcd_texture, NULL, app->lcd_pixels, HOST_LCD_WIDTH * 2);
+            app->frame_dirty = false;
+        }
+        easy_sleep_ms(16);
+    }
+}
+
+static void capture_game_script(App *app, const char *keys)
+{
+    Uint64 deadline = SDL_GetTicks64() + 12000;
+    bool ready = false;
+    while (app->host_started && SDL_GetTicks64() < deadline) {
+        unsigned char seq = 0;
+        char path[MAX_PATH_LEN];
+        const char *dir = host_media_dir();
+        snprintf(path, sizeof(path), "%s/frame.seq", dir);
+        FILE *f = fopen(path, "rb");
+        if (f) {
+            size_t n = fread(&seq, 1, 1, f);
+            fclose(f);
+            if (n == 1 && seq != 0) { ready = true; break; }
+        }
+        host_pump_audio();
+        app_take_frame(app);
+        if (app->frame_dirty && app->lcd_texture) {
+            SDL_UpdateTexture(app->lcd_texture, NULL, app->lcd_pixels, HOST_LCD_WIDTH * 2);
+            app->frame_dirty = false;
+        }
+        easy_sleep_ms(16);
+    }
+    (void)ready;
+    capture_game_pump(app, 20, NULL);
+    int total = keys ? (int)strlen(keys) : 0;
+    for (int k = 0; k < total; ++k) {
+        char c = keys[k];
+        int key = 0;
+        if (c == 'F') key = 0x0D;
+        else if (c == 'U') key = 0x26;
+        else if (c == 'D') key = 0x28;
+        else if (c == 'L') key = 0x25;
+        else if (c == 'R') key = 0x27;
+        else if (c >= '0' && c <= '9') key = '0' + (c - '0');
+        else if (c == 'q' || c == 'w') key = (int)c;
+        else if (c == ',') { capture_game_pump(app, 8, NULL); continue; }
+        if (!key) continue;
+        host_send_key(key, true);
+        host_flush_input();
+        capture_game_pump(app, 8, NULL);
+        host_send_key(key, false);
+        host_flush_input();
+        capture_game_pump(app, 8, NULL);
+    }
+    capture_game_pump(app, 30, NULL);
+}
+
+static bool parse_size(const char *text, int *width, int *height)
+{
+    char *end = NULL;
+    long w = strtol(text, &end, 10);
+    if (end == text) return false;
+    while (*end == ' ' || *end == ',') ++end;
+    if (*end == 'x' || *end == 'X') ++end;
+    long h = strtol(end, &end, 10);
+    if (w < 240 || h < 180 || w > 8192 || h > 8192) return false;
+    *width = (int)w;
+    *height = (int)h;
+    return true;
+}
+
+static void app_tick_maintenance(App *app)
+{
+    if (app->focus_release_deadline_ms != 0 && SDL_GetTicks64() >= app->focus_release_deadline_ms) {
+        app->focus_release_deadline_ms = 0;
+        app_release_all_sources(app);
+        for (int pad = 0; pad < PAD_COUNT; ++pad) {
+            if (app->logic.pad_down[pad]) {
+                LogicEffects fx;
+                logic_handle_button(&app->logic, pad, false, &fx);
+                app_execute_effects(app, &fx);
+            }
+        }
+        app->dirty = true;
+    }
+    if (app->pending_load_index >= 0) {
+        int index = app->pending_load_index;
+        app->pending_load_index = -1;
+        app_start_program(app, index);
+        return;
+    }
+    if (app->host_started) {
+        if (!host_running()) {
+            if (app->host_status_ready && app->host_status_ok) {
+                app_finish_game_exit(app, tr(app->english, "游戏已退出", "The game exited"), 2500);
+            } else {
+                char message[720];
+                snprintf(message, sizeof(message), tr(app->english, "%s 意外停止：%s", "%s stopped unexpectedly: %s"),
+                         app->starting_name[0] ? app->starting_name : "J2ME",
+                         app->host_error[0] ? app->host_error : tr(app->english, "未知错误", "unknown error"));
+                app_finish_game_exit(app, message, 7500);
+            }
+            return;
+        }
+        app_take_frame(app);
+        host_pump_audio();
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Main                                                                      */
+/* ------------------------------------------------------------------------- */
+
+int main(int argc, char *argv[])
+{
+    App app;
+    memset(&app, 0, sizeof(app));
+    g_app = &app;
+    app.pending_load_index = -1;
+    app.left_sector = -1;
+    app.right_sector = -1;
+    app.running = true;
+    app.dirty = true;
+    app.lcd_width = HOST_LCD_WIDTH;
+    app.lcd_height = HOST_LCD_HEIGHT;
+    settings_defaults(&app.settings);
+
+    int requested_width = 0, requested_height = 0;
+    const char *save_dir_arg = NULL;
+    const char *data_dir_arg = NULL;
+    const char *lang = getenv("GIZLET_LANG");
+    const char *capture_keys = "";
+    bool capture = false;
+    bool fresh_settings = false;
+    bool force_default_dir = false;
+    {
+        const char *swap = getenv("GIZLET_SWAP_AB");
+        app.swap_ab = swap && strcmp(swap, "1") == 0;
+    }
+
+    for (int i = 1; i < argc; ++i) {
+        const char *arg = argv[i];
+        if (strcmp(arg, "--size") == 0 && i + 1 < argc) {
+            if (!parse_size(argv[++i], &requested_width, &requested_height)) {
+                fprintf(stderr, "Invalid --size (expected WIDTHxHEIGHT)\n");
+                return 2;
+            }
+        } else if (strcmp(arg, "--root") == 0 && i + 1 < argc) {
+            snprintf(app.forced_root, sizeof(app.forced_root), "%s", argv[++i]);
+        } else if (strcmp(arg, "--save-dir") == 0 && i + 1 < argc) {
+            save_dir_arg = argv[++i];
+        } else if (strcmp(arg, "--data-dir") == 0 && i + 1 < argc) {
+            data_dir_arg = argv[++i];
+        } else if (strcmp(arg, "--capture-dir") == 0 && i + 1 < argc) {
+            snprintf(app.capture_dir, sizeof(app.capture_dir), "%s", argv[++i]);
+            capture = true;
+        } else if (strcmp(arg, "--scenario") == 0 && i + 1 < argc) {
+            snprintf(app.scenario, sizeof(app.scenario), "%s", argv[++i]);
+        } else if (strcmp(arg, "--keys") == 0 && i + 1 < argc) {
+            capture_keys = argv[++i];
+        } else if (strcmp(arg, "--font") == 0 && i + 1 < argc) {
+            snprintf(app.font_override, sizeof(app.font_override), "%s", argv[++i]);
+            SDL_setenv("EASYJ2ME_FONT", app.font_override, 1);
+        } else if (strcmp(arg, "--lang") == 0 && i + 1 < argc) {
+            lang = argv[++i];
+        } else if (strcmp(arg, "--fresh-settings") == 0) {
+            fresh_settings = true;
+        } else if (strcmp(arg, "--default-data-dir") == 0) {
+            force_default_dir = true;
+        } else if (strcmp(arg, "--swap-ab") == 0) {
+            app.swap_ab = true;
+        } else if (strcmp(arg, "--no-swap-ab") == 0) {
+            app.swap_ab = false;
+        } else if (strcmp(arg, "--version") == 0) {
+            printf("EasyJ2me %s\n", EASYJ2ME_VERSION);
+            return 0;
+        } else if (strcmp(arg, "--help") == 0) {
+            printf("EasyJ2me %s\n", EASYJ2ME_VERSION);
+            printf("Usage: easy-j2me [--size WxH] [--root JAR_DIR] [--data-dir DIR] [--save-dir DIR]\n");
+            printf("                  [--lang zh|en] [--font TTF] [--swap-ab|--no-swap-ab] [--version]\n");
+            printf("       easy-j2me --capture-dir DIR --scenario library|menu|display|phone|mapping|picker|directory|about|home|game [--keys F,LRUD0-9]\n");
+            return 0;
+        }
+    }
+    app.english = lang && (strncmp(lang, "en", 2) == 0);
+    app.ui.english = app.english;
+
+    if (capture && !getenv("SDL_VIDEODRIVER")) SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
+    if (capture) fresh_settings = true;
+
+    app_initialize_paths(&app, save_dir_arg);
+    if (!fresh_settings) settings_load(&app.settings, app.settings_path);
+    app_resolve_data_root(&app, data_dir_arg, force_default_dir);
+    app_check_runtime(&app);
+    app.frame_cap = settings_frame_cap(app.settings.frame_rate);
+    app_load_favorites(&app);
+    if (app.forced_root[0]) {
+        char resolved[4096];
+        if (easy_realpath(resolved, sizeof(resolved), app.forced_root)) snprintf(app.forced_root, sizeof(app.forced_root), "%s", resolved);
+    }
+
+    int window_width = 1024;
+    int window_height = 768;
+    bool device = getenv("GIZLET_APP_DIR") != NULL && !strstr(app.app_dir, "apptree") && !strstr(app.app_dir, "easyj2me-");
+    if (device) { window_width = 640; window_height = 480; }
+    {
+        const char *size = getenv("EASYJ2ME_WINDOW");
+        if (size && parse_size(size, &window_width, &window_height)) { }
+    }
+    if (requested_width > 0) { window_width = requested_width; window_height = requested_height; }
+    if (capture && requested_width <= 0) { window_width = 1024; window_height = 768; }
+    app.window_width = window_width;
+    app.window_height = window_height;
+
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+    SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");
+    SDL_SetHintWithPriority(SDL_HINT_MOUSE_TOUCH_EVENTS, "0", SDL_HINT_OVERRIDE);
+    SDL_SetHintWithPriority(SDL_HINT_TOUCH_MOUSE_EVENTS, "0", SDL_HINT_OVERRIDE);
+    SDL_SetHintWithPriority(SDL_HINT_MOUSE_AUTO_CAPTURE, "0", SDL_HINT_OVERRIDE);
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0) {
+        fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+        return 1;
+    }
+    Uint32 window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN;
+    if (device && !capture) window_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    app.window = SDL_CreateWindow("EasyJ2me", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                  window_width, window_height, window_flags);
+    if (!app.window) {
+        fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+    SDL_SetEventFilter(block_mouse_events, NULL);
+    SDL_ShowCursor(SDL_DISABLE);
+    SDL_SetRelativeMouseMode(SDL_FALSE);
+    SDL_CaptureMouse(SDL_FALSE);
+    SDL_GetWindowSize(app.window, &app.window_width, &app.window_height);
+    if (capture) {
+        app.window_width = window_width;
+        app.window_height = window_height;
+    }
+    app.renderer = SDL_CreateRenderer(app.window, -1, SDL_RENDERER_ACCELERATED | (capture ? 0 : SDL_RENDERER_PRESENTVSYNC));
+    if (!app.renderer) app.renderer = SDL_CreateRenderer(app.window, -1, SDL_RENDERER_SOFTWARE);
+    if (!app.renderer) {
+        fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError());
+        SDL_DestroyWindow(app.window);
+        SDL_Quit();
+        return 1;
+    }
+    app.lcd_texture = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING,
+                                        HOST_LCD_WIDTH, HOST_LCD_HEIGHT);
+    if (!app.lcd_texture) {
+        fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
+        return 1;
+    }
+    SDL_UpdateTexture(app.lcd_texture, NULL, app.lcd_pixels, HOST_LCD_WIDTH * 2);
+    app.ui.renderer = app.renderer;
+    app.ui.english = app.english;
+    if (!ui_load_font(&app.ui, app.app_dir)) {
+        fprintf(stderr, "EasyJ2me: cannot load a UI font. Keep assets/fonts/EasyJ2meSans.ttf beside the binary or set EASYJ2ME_FONT.\n");
+        return 1;
+    }
+
+    discover_programs(&app);
+    logic_init(&app.logic, &app.settings, app.programs.count, false);
+    {
+        int last = find_last_program(&app);
+        if (last >= 0) app.logic.program_focus = last;
+    }
+    app.dirty = true;
+
+    SDL_GameControllerEventState(SDL_ENABLE);
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+        if (SDL_IsGameController(i)) {
+            app.controller = SDL_GameControllerOpen(i);
+            if (app.controller) {
+                SDL_Log("EasyJ2me controller: %s", SDL_GameControllerName(app.controller));
+                break;
+            }
+        }
+    }
+    if (!capture) audio_open(&app);
+
+    if (capture) {
+        if (!app.capture_dir[0]) snprintf(app.capture_dir, sizeof(app.capture_dir), "capture");
+        ensure_dir(app.capture_dir);
+        prepare_capture_scenario(&app);
+        if (strcmp(app.scenario, "game") == 0) capture_game_script(&app, capture_keys);
+        app.dirty = true;
+        render_scene(&app);
+        render_scene(&app);
+        const char *name = app.scenario[0] ? app.scenario : "library";
+        char output[MAX_PATH_LEN];
+        snprintf(output, sizeof(output), "%s/%s.bmp", app.capture_dir, name);
+        bool ok = save_screenshot(&app, output);
+        printf("%s %s\n", ok ? "CAPTURE" : "CAPTURE_FAILED", output);
+        host_clear_all(&app);
+        if (app.audio_dev) SDL_CloseAudioDevice(app.audio_dev);
+        ui_shutdown(&app.ui);
+        SDL_DestroyTexture(app.lcd_texture);
+        SDL_DestroyRenderer(app.renderer);
+        SDL_DestroyWindow(app.window);
+        SDL_Quit();
+        return ok ? 0 : 1;
+    }
+
+    if (!app.runtime_available) {
+        char message[700];
+        snprintf(message, sizeof(message), tr(app.english, "未找到内置 Java 运行时：%s", "Bundled Java runtime is missing: %s"), app.runtime_error);
+        app_set_toast(&app, message, 12000);
+    } else {
+        app_set_toast(&app, tr(app.english, "将 .jar 游戏放入 J2ME 目录后按 A 运行", "Copy .jar games into the J2ME folder, then press A"), 5000);
+    }
+
+    const Uint64 startup_present_until = SDL_GetTicks64() + 1200;
+    render_scene(&app);
+    app.dirty = false;
+
+    while (app.running) {
+        app_tick_maintenance(&app);
+        if (app.dirty) {
+            render_scene(&app);
+            app.dirty = false;
+        }
+
+        Uint32 now32 = SDL_GetTicks();
+        if (app.toast[0] && SDL_TICKS_PASSED(now32, app.toast_until)) {
+            app.toast[0] = '\0';
+            app.dirty = true;
+        }
+        int wait_ms = -1;
+        if (app.toast[0]) {
+            Sint64 remaining = (Sint64)app.toast_until - (Sint64)now32;
+            wait_ms = remaining <= 0 ? 0 : (remaining > 250 ? 250 : (int)remaining);
+        }
+        if (app.host_started) {
+            int tick = 16;
+            if (app.frame_cap > 0) {
+                int interval = 1000 / app.frame_cap;
+                Uint32 since = SDL_GetTicks() - app.last_present_ms;
+                tick = since >= (Uint32)interval ? 0 : (interval - (int)since);
+            }
+            if (wait_ms < 0 || tick < wait_ms) wait_ms = tick;
+        }
+        const bool startup_present = SDL_GetTicks64() < startup_present_until;
+        if (startup_present && (wait_ms < 0 || wait_ms > 16)) wait_ms = 16;
+        SDL_Event event;
+        int got = SDL_WaitEventTimeout(&event, wait_ms);
+        if (got) {
+            app_handle_event(&app, &event);
+            int drained = 1;
+            while (drained < 64 && SDL_PollEvent(&event)) {
+                app_handle_event(&app, &event);
+                ++drained;
+            }
+        }
+        if (app.dirty || startup_present) {
+            render_scene(&app);
+            app.dirty = false;
+        }
+    }
+
+    host_clear_all(&app);
+    if (app.audio_dev) SDL_CloseAudioDevice(app.audio_dev);
+    ui_shutdown(&app.ui);
+    if (app.controller) SDL_GameControllerClose(app.controller);
+    if (app.lcd_texture) SDL_DestroyTexture(app.lcd_texture);
+    if (app.renderer) SDL_DestroyRenderer(app.renderer);
+    if (app.window) SDL_DestroyWindow(app.window);
+    SDL_Quit();
+    return 0;
+}

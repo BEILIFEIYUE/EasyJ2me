@@ -1,0 +1,107 @@
+# EasyJ2me
+
+A button-first **J2ME (MIDP 2.0 / CLDC)** game player for Gizlet OS handhelds, built by porting the
+[FreeJ2ME](https://github.com/hex007/freej2me) emulator to a Gizlet device application and giving it
+the same interaction model, layout language and menus as EasyMrp.
+
+EasyJ2me plays the player's own `.jar` MIDlets — the classic 2000s feature-phone games — from the
+J2ME folder (default `/home/j2me` on Gizlet OS, `home/j2me` beside the binary on a workstation) or
+from any folder chosen in **SELECT → J2ME 目录**.
+
+## What is in the box
+
+| Part | Location | Notes |
+| --- | --- | --- |
+| Native front end (C11 + SDL2) | `src/main.c`, `src/ui.c`, `src/host.c`, `src/settings.c`, `src/logic.c`, `src/layout.c`, `src/utf8.c` | Gamepad-first library, menus, display scaling, audio output and the host lifecycle. |
+| FreeJ2ME core (Java 8) | `freej2me-master/src` (upstream), `api/` (vendored copy of the MIDP/CLDC/Nokia/ASM classes) | The MIDlet runtime. `src/java/` holds the four classes EasyJ2me overrides. |
+| Overrides | `src/java/org/recompile/mobile/MIDletLoader.java`, `PlatformPlayer.java`, `src/java/org/recompile/freej2me/EasyJ2meHost.java`, `src/java/javafx/scene/canvas/WritableImage.java` | See "Porting notes" below. |
+| Java runtime | Gizlet OS `github.com/gizlet/runtime-java` | Declared as a package dependency, not bundled: the runner mounts it and exports `bin/java`. |
+| Demo MIDlet | `sample/BeanSaga.java` → `runtime/demo/BeanSaga.jar` | An original endless jumper written for this project; shipped as a legal, playable demo. |
+| Build scripts | `scripts/dev.py`, `scripts/make_frame_png.py`, `scripts/make_art.py`, `scripts/subset_font.py` | Test, build, capture and package. |
+
+## Controls (Gizlet baseline: east = A, south = B)
+
+The library and every menu use the fixed EasyMrp controls:
+
+- **D-pad**: move focus; in a game, send the direction keys.
+- **A**: confirm / run; in a game, the right softkey.
+- **B**: back / cancel; in a game, OK.
+- **X**: refresh the library; in a game, key 0.
+- **Y**: game menu (favorites, sort order, delete JAR); in a game, the left softkey.
+- **SELECT**: program menu at any time — 显示设置, 按键映射, 机型与声音, J2ME 目录, 关于, 退出.
+- **START**: "返回主页？" — A exits the running game back to the library, B keeps playing.
+- **L1/R1/L2/R2, analog sticks**: mapped to the remaining keypad keys (see 按键映射).
+
+The key-to-J2ME mapping follows FreeJ2ME's original input tables: digits are ASCII `0`–`9`, softkeys
+`Q`/`W`, `*`/`#` are `E`/`R`, OK is Enter (`FIRE`/5 depending on the phone layout) and the D-pad
+sends real arrow keys.  Settings live in `settings.ini` under the profile's save directory
+(`GIZLET_SAVE_DIR`), favorites in `favorites.txt` beside it.
+
+## Porting notes (FreeJ2ME → Gizlet OS)
+
+1. **Headless host instead of AWT/SDL windows.**  FreeJ2ME's own front ends open desktop windows and
+   read a keyboard.  EasyJ2me instead starts one headless Java process per game
+   (`org.recompile.freej2me.EasyJ2meHost`) and exchanges data through files in the profile's save
+   directory:
+   - `start.txt` — `WIDTH`, `HEIGHT`, `WORK` (MIDlet working directory) and `PATH` (the JAR).
+   - `input.bin` — appended by the native side: `K + <keycode>`, `K - <keycode>`.
+   - `frame.raw` / `frame.seq` / `frame.size` — the 240×320 RGB565 canvas, a sequence byte and the
+     MIDlet's real LCD size, written by the Java thread at up to 60 Hz.
+   - `audio.pcm` — 16-bit stereo PCM at 22 050 Hz mixed by the Java side and played by SDL.
+2. **Lifecycle.**  Upstream `MIDletLoader` called `System.exit(0)` whenever a MIDlet failed to
+   construct or threw from `startApp()`, which on a handheld kills the emulator.  The patched loader
+   reports the failure through `getFailure()`; the host emits `{"ok":false,"error":"…"}` and the
+   native front end shows the reason and returns to the library.  A JAR that exits on its own also
+   returns to the library.
+3. **Pure-Java sound.**  FreeJ2ME's `PlatformPlayer` opens `javax.sound` MIDI/SAMPLED lines, which
+   need the optional JDK sound modules (`libjsound`, `libjsoundalsa`, `libsndfile`) that a 90 MB JRE
+   does not carry and that the handheld audio stack represents as SDL.  EasyJ2me's `PlatformPlayer`
+   implements the same `Player` API but decodes WAV, JSR-135 tone sequences and Standard MIDI Files
+   in pure Java and mixes them into `audio.pcm`.
+4. **JAR paths with spaces.**  `EasyJ2meHost` turns the JAR path into a `file:` URL with
+   `toURI().toURL()`, so `"Bean Saga.jar"` (or any CJK file name) loads correctly.
+5. **JavaFX stub.**  A full desktop JDK contains JavaFX classes that make the JVM refuse to run
+   without its native toolkit when the host jar puts another `javafx.*` class on the classpath; the
+   headless Gizlet runtime has no JavaFX.  A tiny `javafx.scene.canvas.WritableImage` stub keeps the
+   same host jar runnable on both.
+6. **Build.**  `zig cc -target aarch64-linux-gnu.2.36` builds `bin/easy-j2me` from the seven C
+   sources with only SDL2 as a dynamic dependency (from Runtime 1).  The host jars travel in
+   `payload.sqfs`; the package is Schema 3 with `runner = "github.com/gizlet/runtime-java"`,
+   `runtimes = ["github.com/gizlet/runtime-java"]`, `payload = "payload.sqfs"`, so the runtime
+   mounts the shared `io.gizlet.runtime-java` OpenJDK and the host runs on it unchanged.
+7. **Packaging without mksquashfs.**  `scripts/squashfs.py` writes the gzip SquashFS 4.0 payload in
+   pure Python (verified by a round-trip test), so the package can be built on Windows; when
+   `mksquashfs` exists `scripts/dev.py` uses it instead.
+
+## Build and test on the workstation
+
+```sh
+scripts/dev.sh test            # 107 pure-C checks + SquashFS round-trip test
+scripts/dev.sh jars            # rebuild easyj2me-host.jar and j2me-cli.jar
+scripts/dev.sh sample          # rebuild runtime/demo/BeanSaga.jar
+scripts/dev.sh build           # build/preview/easyj2me.exe (Windows preview)
+scripts/dev.sh package         # dist/<id>-<version>-aarch64-unknown-linux-gnu-lite.gzl
+```
+
+`scripts/dev.py` is the same entry point on hosts without a POSIX shell.  Optional environment
+variables: `ZIG`, `JAVA_HOME` (a JDK 8 for compiling the host), `SDL2_INCLUDE`, `SDL2_DLL`,
+`GIZLET_SDL2_LIB`, `MKSQUASHFS`.
+
+## Verification status
+
+- **Unit tests:** 107 pure-C checks pass (`settings.c`, `layout.c`, `logic.c`).
+- **Desktop full-stack test:** the Windows preview with the embedded Java host (JDK 8) launched the
+  bundled demo, returned to the library on exit, and produced the Store captures in `store/`.
+- **Packaging:** `check-project.py` reports 0 errors; the `.gzl` carries `bin/easy-j2me`,
+  `payload.sqfs` (host jars), the demo JAR, the font subset and licences.
+- **Real handheld:** the first package is published as a development build; A/B feel, frame pacing,
+  sound and per-game compatibility on the physical R36S still need on-device play testing.
+
+## Credits and licences
+
+- EasyJ2me: GPL-3.0-only (see `LICENSE`).
+- FreeJ2ME runtime and MIDP/CLDC classes: GPL-3.0-only, by David Richardson (Recompile) and Saket
+  Dandawate (Hex) and contributors; details in `THIRD_PARTY_NOTICES.md` and `licenses/`.
+- Java runtime: Gizlet OS `github.com/gizlet/runtime-java` (OpenJDK, GPL-2.0 with Classpath
+  Exception), used as a mounted dependency.
+- UI font: GizletSans subset bundled for fallback, see `assets/fonts/NOTICE.txt`.
