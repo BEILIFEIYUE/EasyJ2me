@@ -1121,7 +1121,7 @@ static void render_overlay_phone(J2meUi *ui, const UiScene *scene)
     const AppLogic *logic = scene->logic;
     const Settings *settings = scene->settings;
     float w = fminf(608.0f, ui->vw - 24.0f);
-    float h = fminf(464.0f, ui->vh - 16.0f);
+    float h = fminf(380.0f, ui->vh - 16.0f);
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 20.0f);
     ui_round_rect(ui, x + 22.0f, y + 16.0f, 30.0f, 4.0f, 2.0f, PAL.accent);
@@ -1132,25 +1132,24 @@ static void render_overlay_phone(J2meUi *ui, const UiScene *scene)
             text_zh_or_en(en, "选择模拟的手机键位与声音", "Choose the emulated phone layout and sound"));
 
     float rx = x + 20.0f, rw = w - 40.0f, rows_y = y + 92.0f, row_h = 86.0f, gap = 6.0f;
-    for (int i = 0; i < 3; ++i) {
+    /* v1.5.21: the duplicate frame-rate row was removed - the frame cap is
+     * edited in 显示设置 (display settings) only. */
+    for (int i = 0; i < 2; ++i) {
         float ry = rows_y + i * (row_h + gap);
         bool selected = logic->phone_focus == i;
         SDL_Color bg = selected ? color_rgba(47, 43, 40, 250) : color_rgba(18, 33, 53, 235);
         SDL_Color border = selected ? color_rgba(255, 184, 77, 190) : color_rgba(44, 67, 97, 220);
         ui_round_outline(ui, rx, ry, rw, row_h, 12.0f, border, bg);
         if (selected) ui_round_rect(ui, rx, ry + 13.0f, 4.0f, row_h - 26.0f, 2.0f, PAL.accent);
-        static const char *labels_en[] = { "Phone model", "Volume", "Frame rate" };
-        static const char *labels_zh[] = { "手机机型", "音量", "帧率" };
+        static const char *labels_en[] = { "Phone model", "Volume" };
+        static const char *labels_zh[] = { "手机机型", "音量" };
         static const char *subs_en[] = { "Which key codes MIDlets receive",
-                                         "Master volume for WAV, MIDI and tones",
-                                         "Caps how fast frames are presented" };
+                                         "Master volume for WAV, MIDI and tones" };
         static const char *subs_zh[] = { "决定游戏收到的按键代码（按机型选择）",
-                                         "WAV、MIDI 与提示音的总音量",
-                                         "限制画面的刷新速度" };
+                                         "WAV、MIDI 与提示音的总音量" };
         char value[64];
         if (i == 0) snprintf(value, sizeof(value), "%s", settings_phone_label(settings->phone, en));
-        else if (i == 1) snprintf(value, sizeof(value), "%d%%", settings->volume);
-        else snprintf(value, sizeof(value), "%s", settings_frame_rate_label(settings->frame_rate, en));
+        else snprintf(value, sizeof(value), "%d%%", settings->volume);
         float vw = ui_text_width(ui, FONT_BODY, value);
         float group_x = rx + rw - 16.0f - (vw + 46.0f);
         ui_text_bold(ui, rx + 16.0f, ry + 4.0f, FONT_BODY, PAL.text, en ? labels_en[i] : labels_zh[i]);

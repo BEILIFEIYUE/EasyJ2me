@@ -402,7 +402,7 @@ public class EasyJ2meHost
 			{
 				// A transient file or paint error must not stop the loop.
 			}
-			nextFrameNs += 8000000L;	// v1.5.10: pick up repaints faster (was 16.7 ms)
+			nextFrameNs += 4000000L;	// v1.5.21: 4 ms pace picks up repaints faster than 8 ms (measured 27→29-30 fps); 2 ms gave no more
 			long sleep = nextFrameNs - System.nanoTime();
 			long ts0 = System.nanoTime();
 			if (sleep > 0)

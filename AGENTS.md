@@ -298,3 +298,9 @@ first release; do not promote to stable without the player's approval.  Never co
   now remembers host.log's size in g_host.status_checked_size and skips the 64KB tail read+malloc when the size
   did not change (host.log only grows).  Experiment: -XX:+UseSerialGC on the java command line made no clear CPU
   difference (3.22/3.00 vs ~3.0 s), so it was reverted - default GC stays.
+
+- v1.5.21: 机型与声音 overlay now has only 2 rows (手机机型, 音量) - the duplicate 帧率 row was removed; the frame cap is
+  edited in 显示设置 only (still Settings.frame_rate, unchanged).  handle_phone wraps phone_focus over 2 and only
+  edits phone/volume; panel height 380.  Tests check that phone settings no longer touches frame_rate.
+  Perf: Java hostLoop pace changed 8 ms -> 4 ms (nextFrameNs += 4000000L) - measured steady fps on 帝王三国
+  27-29 -> ~29-32 (avg ~30).  2 ms pace gave no further gain (29.1) so 4 ms was kept.

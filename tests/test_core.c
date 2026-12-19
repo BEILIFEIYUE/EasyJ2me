@@ -362,6 +362,14 @@ static void test_library_navigation_and_prompts(void)
     logic_handle_button(&logic, PAD_DPAD_LEFT, true, &fx);
     logic_handle_button(&logic, PAD_DPAD_LEFT, false, &fx);
     CHECK(s.volume == volume_before - 10, "left lowers the master volume by 10");
+    int fps_before_phone_wrap = s.frame_rate;
+    logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
+    logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
+    CHECK(logic.phone_focus == 0, "phone settings has two rows: down from volume wraps to the phone model");
+    logic_handle_button(&logic, PAD_DPAD_UP, true, &fx);
+    logic_handle_button(&logic, PAD_DPAD_UP, false, &fx);
+    CHECK(logic.phone_focus == 1 && s.frame_rate == fps_before_phone_wrap,
+          "phone settings no longer edits the frame rate");
     logic_handle_button(&logic, PAD_B, true, &fx);
     logic_handle_button(&logic, PAD_B, false, &fx);
 

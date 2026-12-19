@@ -416,20 +416,20 @@ static void handle_picker(AppLogic *logic, int pad, LogicEffects *effects)
 
 static void handle_phone(AppLogic *logic, int pad, LogicEffects *effects)
 {
-    if (pad == PAD_DPAD_UP) logic->phone_focus = wrap_index(logic->phone_focus - 1, 3);
-    else if (pad == PAD_DPAD_DOWN) logic->phone_focus = wrap_index(logic->phone_focus + 1, 3);
+    /* v1.5.21: only two rows here (phone model, volume).  The frame rate is
+     * set in 显示设置 only. */
+    if (pad == PAD_DPAD_UP) logic->phone_focus = wrap_index(logic->phone_focus - 1, 2);
+    else if (pad == PAD_DPAD_DOWN) logic->phone_focus = wrap_index(logic->phone_focus + 1, 2);
     else if (pad == PAD_DPAD_LEFT || pad == PAD_DPAD_RIGHT || pad == PAD_A) {
         Settings *s = logic->settings;
         if (!s) return;
         int direction = pad == PAD_DPAD_LEFT ? -1 : 1;
         if (pad == PAD_A) direction = 1;
         if (logic->phone_focus == 0) s->phone = wrap_index(s->phone + direction, PHONE_MODE_COUNT);
-        else if (logic->phone_focus == 1) {
+        else {
             s->volume += direction * 10;
             if (s->volume < 0) s->volume = 0;
             if (s->volume > 100) s->volume = 100;
-        } else {
-            s->frame_rate = wrap_index(s->frame_rate + direction, FRAME_RATE_CHOICE_COUNT);
         }
         add_effect(effects, LOGIC_EFFECT_SAVE_SETTINGS, 0, 0);
         add_effect(effects, LOGIC_EFFECT_APPLY_DEVICE, 0, 0);
