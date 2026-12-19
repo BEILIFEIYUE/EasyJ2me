@@ -15,7 +15,7 @@ from any folder chosen in **SELECT → J2ME 目录**.
 | Native front end (C11 + SDL2) | `src/main.c`, `src/ui.c`, `src/host.c`, `src/settings.c`, `src/logic.c`, `src/layout.c`, `src/utf8.c` | Gamepad-first library, menus, display scaling, audio output and the host lifecycle. |
 | FreeJ2ME core (Java 8) | `freej2me-master/src` (upstream), `api/` (vendored copy of the MIDP/CLDC/Nokia/ASM classes) | The MIDlet runtime. `src/java/` holds the four classes EasyJ2me overrides. |
 | Overrides | `src/java/org/recompile/mobile/MIDletLoader.java`, `PlatformPlayer.java`, `src/java/org/recompile/freej2me/EasyJ2meHost.java`, `src/java/javafx/scene/canvas/WritableImage.java` | See "Porting notes" below. |
-| Bundled Java runtime | `runtime/jre.tar.gz` (OpenJDK 8 aarch64) | Unpacked into the save directory on first launch; the app never needs a system JVM. |
+| Bundled Java runtime | `runtime/jre.tar.gz` (trimmed OpenJDK 8 aarch64, 93 MiB unpacked) | Unpacked into the save directory on first launch; the app never needs a system JVM. `EASYJ2ME_FULL_JRE=1` packages the untrimmed JRE. |
 | Demo MIDlet | `sample/BeanSaga.java` → `runtime/demo/BeanSaga.jar` | An original endless jumper written for this project; shipped as a legal, playable demo. |
 | Build scripts | `scripts/dev.py`, `scripts/make_frame_png.py`, `scripts/make_art.py`, `scripts/subset_font.py` | Test, build, capture and package. |
 
@@ -95,7 +95,7 @@ variables: `ZIG`, `JAVA_HOME` (a JDK 8 for compiling the host), `SDL2_INCLUDE`, 
 - **Desktop full-stack test:** the Windows preview launched the bundled demo through the unpacked
   runtime, returned to the library on exit, and produced the Store captures in `store/`.
 - **Packaging:** `check-project.py` reports 0 errors; the `.gzl` carries `bin/easy-j2me`,
-  `runtime/jre.tar.gz` (OpenJDK 8, 40 MiB), the host jars, the demo JAR, the font subset and
+  `runtime/jre.tar.gz` (trimmed OpenJDK 8, 32 MiB), the host jars, the demo JAR, the font subset and
   licences (42 MiB total).
 - **Bundled runtime on the desktop:** launched with only `runtime/` beside the binary and no
   `EASYJ2ME_JAVA`, the preview unpacked the JRE on first launch and ran the demo on it.

@@ -62,7 +62,10 @@ lives in the writable save directory: `/home/j2me` if it exists and is writable,
   SDL2 linked), stages `bin/easy-j2me`, `apps/j2me/BeanSaga.jar`, fonts, licences and the host jars
   (`runtime/easyj2me-host.jar`, `runtime/j2me-cli.jar`) and `runtime/jre.tar.gz` (OpenJDK 8 from
   `.tools/jre8-aarch64/*`, override with `EASYJ2ME_JRE8`), and writes
-  `dist/dev.easyj2me-<version>-aarch64-unknown-linux-gnu-lite.gzl` (~42 MiB).
+  `dist/dev.easyj2me-<version>-aarch64-unknown-linux-gnu-lite.gzl` (~33 MiB).
+- `scripts/trim_jre.py` trims the bundled JRE (no fonts, splash/management/JFR/Nashorn, no
+  AWT/sound native libs; full `rt.jar` and HotSpot kept): 106.3 -> 93.0 MiB unpacked, 40.2 -> 32.7 MiB
+  compressed.  If a game needs something removed, package with `EASYJ2ME_FULL_JRE=1`.
 - The `.gzl` zip must not contain symlinks; all files are regular files inside the zip.
   `check-project.py` must report 0 errors before publishing; `scripts/dev.sh` is the documented entry.
 
