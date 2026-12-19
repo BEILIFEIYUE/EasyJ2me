@@ -58,11 +58,14 @@ int settings_step_screen_size(int value, int direction)
 {
     if (direction == 0) return value;
     if (!settings_valid_screen_size(value)) value = SCREEN_SIZE_AUTO;
-    if (value == SCREEN_SIZE_AUTO) return direction > 0 ? 0 : SCREEN_SIZE_CHOICE_COUNT - 1;
-    int next = value + (direction > 0 ? 1 : -1);
-    if (next >= SCREEN_SIZE_CHOICE_COUNT) next = SCREEN_SIZE_AUTO;
-    if (next < 0) next = SCREEN_SIZE_CHOICE_COUNT - 1;
-    return next;
+    /* Position 0 is AUTO, 1..N are the presets.  AUTO is part of the ring in
+     * BOTH directions: 240x320 + left = AUTO (it used to fall through to
+     * 800x480 when cycling left, so users who had a manual preset never saw
+     * the AUTO option). */
+    int total = SCREEN_SIZE_CHOICE_COUNT + 1;
+    int pos = value == SCREEN_SIZE_AUTO ? 0 : value + 1;
+    pos = (pos + (direction > 0 ? 1 : -1) + total) % total;
+    return pos == 0 ? SCREEN_SIZE_AUTO : pos - 1;
 }
 
 

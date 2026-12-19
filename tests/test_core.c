@@ -235,6 +235,12 @@ static void test_library_navigation_and_prompts(void)
           "320x240 preset reports its size");
     CHECK(settings_screen_width(SCREEN_SIZE_AUTO) == 240 && settings_screen_height(SCREEN_SIZE_AUTO) == 320,
           "Auto falls back to the 240x320 Java default when the JAR has no hint");
+    CHECK(settings_step_screen_size(SCREEN_SIZE_240X320, -1) == SCREEN_SIZE_AUTO,
+          "left from 240x320 reaches AUTO (the ring includes AUTO in both directions)");
+    CHECK(settings_step_screen_size(SCREEN_SIZE_AUTO, -1) == SCREEN_SIZE_CHOICE_COUNT - 1,
+          "left from AUTO goes to the last preset");
+    CHECK(settings_step_screen_size(SCREEN_SIZE_CHOICE_COUNT - 1, 1) == SCREEN_SIZE_AUTO,
+          "right from the last preset wraps to AUTO");
     for (int i = 0; i < 2; ++i) {
         logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
         logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
