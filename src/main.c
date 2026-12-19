@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "0.1.5"
+#define EASYJ2ME_VERSION "0.1.6"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800

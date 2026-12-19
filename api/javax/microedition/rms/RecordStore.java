@@ -56,6 +56,24 @@ public class RecordStore
 
 	private int lastModified = 0;
 
+	/* v0.1.6: build the RMS path without a "./" middle segment and read the
+	 * record file with java.io.  On the handheld, paths containing "." confused
+	 * the JDK (Files.createDirectories did nothing; Files.readAllBytes threw
+	 * NoSuchFileException right after FileOutputStream had written the file). */
+	private static String rmsBase()
+	{
+		String base = Mobile.getPlatform().dataPath;
+		if (base == null) base = "";
+		if (base.length() > 0 && !base.endsWith(File.separator) && !base.endsWith("/"))
+			base += File.separator;
+		return base;
+	}
+
+	private static String rmsPathFor(String suite)
+	{
+		return rmsBase() + "rms" + File.separator + suite;
+	}
+
 	private RecordStore(String recordStoreName, boolean createIfNecessary) throws RecordStoreException, RecordStoreNotFoundException
 	{
 		//System.out.println("> RecordStore "+recordStoreName);
@@ -73,8 +91,8 @@ public class RecordStore
 
 		appname = Mobile.getPlatform().loader.suitename;
 
-		rmsPath = Mobile.getPlatform().dataPath + "./rms/"+appname;
-		rmsFile = Mobile.getPlatform().dataPath + "./rms/"+appname+"/"+recordStoreName;
+		rmsPath = rmsPathFor(appname);
+		rmsFile = rmsPath + File.separator + recordStoreName;
 
 		try
 		{
@@ -128,8 +146,24 @@ public class RecordStore
 
 		try // Read Records
 		{
-			Path path = Paths.get(file.getAbsolutePath());
-			byte[] data = Files.readAllBytes(path);
+			byte[] data;
+			{
+				long flen = file.length();
+				if (flen > 16L * 1024L * 1024L) flen = 16L * 1024L * 1024L;
+				data = new byte[(int)flen];
+				java.io.FileInputStream fin = new java.io.FileInputStream(file);
+				try
+				{
+					int off = 0;
+					while (off < data.length)
+					{
+						int got = fin.read(data, off, data.length - off);
+						if (got < 0) break;
+						off += got;
+					}
+				}
+				finally { fin.close(); }
+			}
 
 			if(data.length>=4)
 			{
@@ -262,7 +296,7 @@ public class RecordStore
 	{
 		try
 		{
-			File fstore = new File(Mobile.getPlatform().dataPath + "./rms/"+Mobile.getPlatform().loader.suitename+"/"+recordStoreName);
+			File fstore = new File(rmsPathFor(Mobile.getPlatform().loader.suitename) + File.separator + recordStoreName);
 			fstore.delete();
 		}
 		catch (Exception e)
@@ -365,10 +399,10 @@ public class RecordStore
 		//System.out.println("List Record Stores");
 		if(rmsPath==null)
 		{
-			rmsPath = Mobile.getPlatform().dataPath + "./rms/"+Mobile.getPlatform().loader.name;
+			rmsPath = rmsPathFor(Mobile.getPlatform().loader.name);
 			try
 			{
-				Files.createDirectories(Paths.get(rmsPath));
+				new File(rmsPath).mkdirs();
 			}
 			catch (Exception e) { }
 		}
