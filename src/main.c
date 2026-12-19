@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.2.7"
+#define EASYJ2ME_VERSION "1.2.8"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -1744,6 +1744,18 @@ static void capture_game_script(App *app, const char *keys)
         else if (c >= '0' && c <= '9') key = '0' + (c - '0');
         else if (c == 'q' || c == 'w') key = (int)c;
         else if (c == ',') { capture_game_pump(app, 8, NULL); continue; }
+        else if (c == 'b') {
+            /* Lower-case b: the physical B/OK button through the real pad path
+             * (logic -> program_press -> J2ME_EVENT), unlike 'F' which writes
+             * the key straight to the Java host. */
+            app_handle_pad(app, PAD_B, true);
+            host_flush_input();
+            capture_game_pump(app, 8, NULL);
+            app_handle_pad(app, PAD_B, false);
+            host_flush_input();
+            capture_game_pump(app, 8, NULL);
+            continue;
+        }
         else if (c == 'u' || c == 'd' || c == 'l' || c == 'r') {
             /* 8-way pad script: "u"/"r" press and keep holding (so "ur" makes a
              * diagonal), "u-"/"r-" release.  A lone direction followed by a

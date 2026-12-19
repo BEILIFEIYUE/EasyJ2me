@@ -42,10 +42,10 @@ void settings_reset_mappings(Settings *settings)
     settings->mapping[PAD_L3] = J2ME_TARGET_KEY_5;
     settings->mapping[PAD_L1] = J2ME_TARGET_STAR;
     settings->mapping[PAD_R1] = J2ME_TARGET_POUND;
-    settings->mapping[PAD_L2] = J2ME_TARGET_KEY_1;
-    settings->mapping[PAD_R2] = J2ME_TARGET_KEY_3;
-    settings->mapping[PAD_RSTICK_LEFT] = J2ME_TARGET_KEY_7;
-    settings->mapping[PAD_RSTICK_RIGHT] = J2ME_TARGET_KEY_9;
+    settings->mapping[PAD_L2] = J2ME_TARGET_KEY_7;
+    settings->mapping[PAD_R2] = J2ME_TARGET_KEY_9;
+    settings->mapping[PAD_RSTICK_LEFT] = J2ME_TARGET_STAR;
+    settings->mapping[PAD_RSTICK_RIGHT] = J2ME_TARGET_POUND;
 }
 
 bool settings_valid_position(int value) { return value >= 0 && value < DISPLAY_POSITION_COUNT; }
@@ -97,6 +97,7 @@ bool settings_load(Settings *settings, const char *path)
     FILE *file = fopen(path, "rb");
     if (!file) return false;
     char line[1200];
+    int mapping_version = 0;
     while (fgets(line, sizeof(line), file)) {
         char *text = trim(line);
         if (!*text || *text == '#') continue;
@@ -106,7 +107,8 @@ bool settings_load(Settings *settings, const char *path)
         char *key = trim(text);
         char *value = trim(eq + 1);
         int number = parse_int(value, 0);
-        if (strcmp(key, "position") == 0 && settings_valid_position(number)) settings->position = number;
+        if (strcmp(key, "mapping_version") == 0) mapping_version = number;
+        else if (strcmp(key, "position") == 0 && settings_valid_position(number)) settings->position = number;
         else if (strcmp(key, "mode") == 0 && settings_valid_mode(number)) settings->mode = number;
         else if (strcmp(key, "screen_size") == 0 && settings_valid_screen_size(number)) settings->screen_size = number;
         else if (strcmp(key, "orientation") == 0 && settings_valid_orientation(number)) settings->orientation = number;
@@ -129,6 +131,15 @@ bool settings_load(Settings *settings, const char *path)
         }
     }
     fclose(file);
+    /* Migration from the first default map (L2=1, R2=3, right stick 7/9) to
+     * the current one (L2=7, R2=9, right stick left/right = * and #).  Only
+     * untouched defaults are converted, so a custom mapping is never lost. */
+    if (mapping_version < 2) {
+        if (settings->mapping[PAD_L2] == J2ME_TARGET_KEY_1) settings->mapping[PAD_L2] = J2ME_TARGET_KEY_7;
+        if (settings->mapping[PAD_R2] == J2ME_TARGET_KEY_3) settings->mapping[PAD_R2] = J2ME_TARGET_KEY_9;
+        if (settings->mapping[PAD_RSTICK_LEFT] == J2ME_TARGET_KEY_7) settings->mapping[PAD_RSTICK_LEFT] = J2ME_TARGET_STAR;
+        if (settings->mapping[PAD_RSTICK_RIGHT] == J2ME_TARGET_KEY_9) settings->mapping[PAD_RSTICK_RIGHT] = J2ME_TARGET_POUND;
+    }
     return true;
 }
 
@@ -145,6 +156,7 @@ bool settings_save(const Settings *settings, const char *path)
     fprintf(file, "frame_rate=%d\n", settings->frame_rate);
     fprintf(file, "phone=%d\n", settings->phone);
     fprintf(file, "volume=%d\n", settings->volume);
+    fprintf(file, "mapping_version=%d\n", 2);
     fprintf(file, "data_dir=%s\n", settings->data_dir);
     fprintf(file, "last_jar=%s\n", settings->last_jar);
     for (int i = 0; i < MAP_SOURCE_COUNT; ++i) {
