@@ -47,7 +47,8 @@ typedef enum DirectoryEntryKind {
     DIRECTORY_ENTRY_APPLY = 0,
     DIRECTORY_ENTRY_PARENT,
     DIRECTORY_ENTRY_DEFAULT,
-    DIRECTORY_ENTRY_SUBDIR
+    DIRECTORY_ENTRY_SUBDIR,
+    DIRECTORY_ENTRY_PRESET        /* v0.1.2: one of the three fixed program install locations */
 } DirectoryEntryKind;
 
 typedef struct DirectoryEntry {

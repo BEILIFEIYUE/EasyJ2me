@@ -46,6 +46,7 @@ typedef struct HostPaths {
     char java_opts[256];       /* optional extra VM flags, space separated */
     char media_dir[1024];
     char work_dir[1024];
+    char data_dir[1024];      /* v0.1.2: per-program writable data folder (name = JAR name) */
     char jar_path[1024];
     int lcd_width;
     int lcd_height;

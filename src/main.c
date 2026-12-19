@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "0.1.1"
+#define EASYJ2ME_VERSION "0.1.2"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -345,6 +345,29 @@ static void app_toggle_favorite(App *app, bool add)
     app_set_toast(app, message, 2200);
 }
 
+/* v0.1.2: every program gets its own writable data folder, named after the JAR
+ * file (without the .jar suffix), inside the app's own data area:
+ *   <save_dir>/j2me-data/<jar name>/
+ * The Java host uses it as MobilePlatform.dataPath, so RecordStore data of the
+ * game lands there.  The same folder is removed together with the JAR. */
+static void app_game_data_dir(const App *app, const char *jar_path, char *out, size_t out_size)
+{
+    const char *base = jar_path ? jar_path : "";
+    const char *slash = strrchr(base, '/');
+    const char *bslash = strrchr(base, '\\');
+    if (bslash && (!slash || bslash > slash)) slash = bslash;
+    if (slash) base = slash + 1;
+    char stem[300];
+    snprintf(stem, sizeof(stem), "%s", base);
+    size_t n = strlen(stem);
+    if (n > 4 && easy_strcasecmp(stem + n - 4, ".jar") == 0) stem[n - 4] = '\0';
+    for (char *c = stem; *c; ++c) { if (*c == '/' || *c == '\\') *c = '_'; }
+    if (!stem[0]) snprintf(stem, sizeof(stem), "%s", "game");
+    char home[1024];
+    join_path(home, sizeof(home), app->save_dir, "j2me-data");
+    join_path(out, out_size, home, stem);
+}
+
 static void app_delete_program(App *app, int index)
 {
     if (index < 0 || index >= app->programs.count) return;
@@ -356,6 +379,11 @@ static void app_delete_program(App *app, int index)
         return;
     }
     favorites_remove(app, program.rel_path);
+    {
+        char game_data[1024];
+        app_game_data_dir(app, program.path, game_data, sizeof(game_data));
+        remove_tree(game_data);
+    }
     char message[512];
     snprintf(message, sizeof(message), tr(app->english, "已删除 %s", "Deleted %s"), program.name);
     app_set_toast(app, message, 2600);
@@ -828,6 +856,12 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     snprintf(paths.java_opts, sizeof(paths.java_opts), "%s", getenv("EASYJ2ME_JAVA_OPTS") ? getenv("EASYJ2ME_JAVA_OPTS") : "");
     snprintf(paths.media_dir, sizeof(paths.media_dir), "%s", media);
     snprintf(paths.work_dir, sizeof(paths.work_dir), "%s", app->data_root);
+    {
+        char game_data[1024];
+        app_game_data_dir(app, jar_path, game_data, sizeof(game_data));
+        ensure_dir(game_data);
+        snprintf(paths.data_dir, sizeof(paths.data_dir), "%s", game_data);
+    }
     snprintf(paths.jar_path, sizeof(paths.jar_path), "%s", jar_arg);
     paths.lcd_width = settings_screen_width(app_cur_settings(app)->screen_size);
     paths.lcd_height = settings_screen_height(app_cur_settings(app)->screen_size);
@@ -1535,68 +1569,33 @@ static void app_handle_axis(App *app, Sint16 x, Sint16 y, bool left)
     if (r) app_set_dir_request(app, PAD_LSTICK_RIGHT, true);
 }
 
+/* v0.1.2: the J2ME folder menu offers three fixed program install locations.
+ * The former folder browser (use this folder / parent / restore default /
+ * sub-folders) is gone. */
+static const char *const kDataDirPresets[] = {
+    "/home/EasyJ2me",
+    "/media/tf1/EasyJ2me",
+    "/media/tf2/EasyJ2me"
+};
+#define DATA_DIR_PRESET_COUNT 3
+
 static void app_directory_fill(App *app)
 {
     DirectoryBrowser *b = &app->directory;
     b->count = 0;
     b->error[0] = '\0';
-    b->entries[b->count].kind = DIRECTORY_ENTRY_APPLY;
-    b->entries[b->count].path[0] = '\0';
-    b->count++;
-    b->entries[b->count].kind = DIRECTORY_ENTRY_PARENT;
-    b->entries[b->count].path[0] = '\0';
-    b->count++;
-    b->entries[b->count].kind = DIRECTORY_ENTRY_DEFAULT;
-    b->entries[b->count].path[0] = '\0';
-    b->count++;
-    int first_sub = b->count;
-#ifdef _WIN32
-    char pattern[MAX_PATH_LEN + 4];
-    snprintf(pattern, sizeof(pattern), "%s/*", b->current);
-    struct _finddata_t data;
-    intptr_t h = _findfirst(pattern, &data);
-    if (h != -1) {
-        do {
-            if (strcmp(data.name, ".") == 0 || strcmp(data.name, "..") == 0) continue;
-            if (!(data.attrib & _A_SUBDIR) || (data.attrib & _A_REPARSE_POINT)) continue;
-            if (b->count >= DIRECTORY_MAX_ENTRIES) break;
-            native_to_utf8(data.name, b->entries[b->count].name, sizeof(b->entries[b->count].name));
-            join_path(b->entries[b->count].path, sizeof(b->entries[b->count].path), b->current, data.name);
-            b->entries[b->count].kind = DIRECTORY_ENTRY_SUBDIR;
-            b->count++;
-        } while (_findnext(h, &data) == 0);
-        _findclose(h);
+    snprintf(b->current, sizeof(b->current), "%s", app->data_root);
+    for (int i = 0; i < DATA_DIR_PRESET_COUNT; ++i) {
+        DirectoryEntry *e = &b->entries[b->count++];
+        e->kind = DIRECTORY_ENTRY_PRESET;
+        snprintf(e->name, sizeof(e->name), "%s", kDataDirPresets[i]);
+        snprintf(e->path, sizeof(e->path), "%s", kDataDirPresets[i]);
     }
-#else
-    DIR *dir = opendir(b->current);
-    if (dir) {
-        struct dirent *entry;
-        while (b->count < DIRECTORY_MAX_ENTRIES && (entry = readdir(dir)) != NULL) {
-            if (entry->d_name[0] == '.') continue;
-            char child[MAX_PATH_LEN];
-            join_path(child, sizeof(child), b->current, entry->d_name);
-            struct stat st;
-            /* lstat keeps symlinks out: the picker never follows a cycle. */
-            if (lstat(child, &st) == 0 && S_ISDIR(st.st_mode)) {
-                snprintf(b->entries[b->count].name, sizeof(b->entries[b->count].name), "%s", entry->d_name);
-                snprintf(b->entries[b->count].path, sizeof(b->entries[b->count].path), "%s", child);
-                b->entries[b->count].kind = DIRECTORY_ENTRY_SUBDIR;
-                b->count++;
-            }
-        }
-        closedir(dir);
-    }
-#endif
-    for (int i = first_sub + 1; i < b->count; ++i) {
-        DirectoryEntry key = b->entries[i];
-        int j = i - 1;
-        while (j >= first_sub && easy_strcasecmp(b->entries[j].name, key.name) > 0) {
-            b->entries[j + 1] = b->entries[j];
-            --j;
-        }
-        b->entries[j + 1] = key;
-    }
+    app->logic.dir_focus = 0;
     logic_set_directory_count(&app->logic, b->count);
+    for (int i = 0; i < DATA_DIR_PRESET_COUNT; ++i) {
+        if (strcmp(app->data_root, kDataDirPresets[i]) == 0) { app->logic.dir_focus = i; break; }
+    }
 }
 
 static void app_execute_effects(App *app, LogicEffects *effects)
@@ -1640,54 +1639,39 @@ static void app_execute_effects(App *app, LogicEffects *effects)
                 app->running = false;
                 break;
             case LOGIC_EFFECT_DIRECTORY_OPEN:
-                snprintf(app->directory.current, sizeof(app->directory.current), "%s", app->data_root);
-                ensure_dir(app->directory.current);
                 app_directory_fill(app);
-                app->logic.dir_focus = 0;
                 break;
             case LOGIC_EFFECT_DIRECTORY_ACTIVATE: {
                 DirectoryBrowser *b = &app->directory;
                 int idx = effect->value;
                 if (idx < 0 || idx >= b->count) break;
                 DirectoryEntry *entry = &b->entries[idx];
-                if (entry->kind == DIRECTORY_ENTRY_APPLY) {
-                    snprintf(app->data_root, sizeof(app->data_root), "%s", b->current);
-                    snprintf(app->settings.data_dir, sizeof(app->settings.data_dir), "%s",
-                             strcmp(app->data_root, app->default_data_root) == 0 ? "" : app->data_root);
-                    settings_save(&app->settings, app->settings_path);
-                    app_refresh_programs(app, false);
-                    app->logic.overlay = OVERLAY_NONE;
-                    char message[560];
-                    snprintf(message, sizeof(message), tr(app->english, "J2ME 目录：%s", "J2ME directory: %s"), app->data_root);
-                    app_set_toast(app, message, 3500);
-                } else if (entry->kind == DIRECTORY_ENTRY_DEFAULT) {
-                    snprintf(app->data_root, sizeof(app->data_root), "%s", app->default_data_root);
-                    ensure_dir(app->data_root);
-                    app->settings.data_dir[0] = '\0';
-                    settings_save(&app->settings, app->settings_path);
-                    app_refresh_programs(app, false);
-                    app->logic.overlay = OVERLAY_NONE;
-                    char message[560];
-                    snprintf(message, sizeof(message), tr(app->english, "默认 J2ME 目录：%s", "Default J2ME directory: %s"), app->data_root);
-                    app_set_toast(app, message, 3500);
-                } else if (entry->kind == DIRECTORY_ENTRY_PARENT) {
-                    char parent[MAX_PATH_LEN];
-                    snprintf(parent, sizeof(parent), "%s", b->current);
-                    size_t n = strlen(parent);
-                    while (n > 1 && parent[n - 1] == '/') parent[--n] = '\0';
-                    char *slash = strrchr(parent, '/');
-                    if (slash && slash > parent) *slash = '\0';
-                    else if (slash == parent) parent[1] = '\0';
-                    if (strcmp(parent, b->current) != 0 && directory_exists(parent)) {
-                        snprintf(b->current, sizeof(b->current), "%s", parent);
-                        app_directory_fill(app);
-                        app->logic.dir_focus = 0;
-                    }
-                } else if (entry->kind == DIRECTORY_ENTRY_SUBDIR && directory_exists(entry->path)) {
-                    snprintf(b->current, sizeof(b->current), "%s", entry->path);
-                    app_directory_fill(app);
-                    app->logic.dir_focus = 0;
+                if (entry->kind != DIRECTORY_ENTRY_PRESET) break;
+                bool usable = directory_exists(entry->path);
+                if (!usable) {
+                    ensure_dir(entry->path);
+                    usable = directory_exists(entry->path);
                 }
+#ifndef _WIN32
+                if (usable) {
+                    DIR *probe_dir = opendir(entry->path);
+                    if (probe_dir) closedir(probe_dir);
+                    else usable = false;
+                }
+#endif
+                if (!usable) {
+                    /* No EasyJ2me folder there and no permission to create it. */
+                    app_set_toast(app, tr(app->english, "无法使用该目录", "This directory cannot be used"), 3500);
+                    break;
+                }
+                snprintf(app->data_root, sizeof(app->data_root), "%s", entry->path);
+                snprintf(app->settings.data_dir, sizeof(app->settings.data_dir), "%s", entry->path);
+                settings_save(&app->settings, app->settings_path);
+                app_refresh_programs(app, false);
+                app->logic.overlay = OVERLAY_NONE;
+                char message[560];
+                snprintf(message, sizeof(message), tr(app->english, "J2ME 目录：%s", "J2ME directory: %s"), app->data_root);
+                app_set_toast(app, message, 3500);
                 break;
             }
             case LOGIC_EFFECT_REFRESH_PROGRAMS:

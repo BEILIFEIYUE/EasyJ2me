@@ -257,6 +257,9 @@ static bool host_write_start_file(const HostPaths *paths)
     if (ok) {
         ok = fprintf(file, "WORK\t%s\n", paths->work_dir) > 0;
     }
+    if (ok && paths->data_dir[0]) {
+        ok = fprintf(file, "DATA\t%s\n", paths->data_dir) > 0;
+    }
     if (ok) {
         char jar[8192];
         snprintf(jar, sizeof(jar), "%s", paths->jar_path);

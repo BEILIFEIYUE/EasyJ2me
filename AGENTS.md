@@ -334,3 +334,13 @@ first release; do not promote to stable without the player's approval.  Never co
   env overrides EASYJ2ME_JAVA/DATA_DIR/JAVA_OPTS/FONT/WINDOW, and the --capture-* preview options.
 
 - v0.1.1 (new address): the old hosted gizlet gizlet.io/beilifeiyue/easyj2me (id dev.easyj2me) was deleted via the Gizlet publish console (the API DELETE returns browser_required), then a new hosted gizlet was created at gizlet.io/beilifeiyue/ej2me with the same id dev.easyj2me and version 0.1.1.  EASYJ2ME_VERSION = 0.1.1.  First build v0.1.1-dev.1 = stable (build #1).  Old URL now 404; new API /api/v1/gizlets/gizlet.io/beilifeiyue/ej2me.
+
+- v0.1.2: (1) J2ME directory menu replaced by 3 fixed 程序安装位置 options: /home/EasyJ2me, /media/tf1/EasyJ2me,
+  /media/tf2/EasyJ2me (directory browser / apply / parent / default entries gone; DIRECTORY_ENTRY_PRESET).  A
+  confirms: if the folder does not exist ensure_dir is tried; if still missing or unreadable -> toast
+  '无法使用该目录' and stay in the menu.  On success data_root + settings.data_dir = path, programs refreshed.
+  Root menu label now '程序安装位置' / 'Install location'.  (2) per-jar writable data: host_launch computes
+  <save_dir>/j2me-data/<jar stem> (app_game_data_dir) and passes DATA\t<path> in start.txt (HostPaths.data_dir,
+  host_write_start_file).  EasyJ2meHost sets MobilePlatform.dataPath to that folder (rms subdir created); the old
+  v1.5.13 workDir/rms probe is gone.  Old <workDir>/rms/<suite> is copied once into the new folder when present.
+  app_delete_program removes the per-jar data folder together with the JAR (remove_tree).

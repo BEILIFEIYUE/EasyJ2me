@@ -8,6 +8,7 @@ import org.recompile.mobile.PlatformPlayer;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.Charset;
 
@@ -83,6 +84,7 @@ public class EasyJ2meHost
 		dataDir = new File(".");
 		String jar = null;
 		String workDir = null;
+		String gameDataDir = null;
 		int width = CANVAS_WIDTH;
 		int height = CANVAS_HEIGHT;
 		try
@@ -100,6 +102,7 @@ public class EasyJ2meHost
 				String rest = line.substring(tab + 1);
 				if (tag.equals("PATH")) jar = stripTrailingCr(rest);
 				else if (tag.equals("WORK")) workDir = stripTrailingCr(rest);
+				else if (tag.equals("DATA")) gameDataDir = stripTrailingCr(rest);
 				else if (tag.equals("WIDTH")) width = parseInt(stripTrailingCr(rest), CANVAS_WIDTH);
 				else if (tag.equals("HEIGHT")) height = parseInt(stripTrailingCr(rest), CANVAS_HEIGHT);
 			}
@@ -230,32 +233,33 @@ public class EasyJ2meHost
 			{
 				System.setProperty("user.dir", target.getAbsolutePath());
 			}
-			// v1.5.13: RecordStore data needs a WRITABLE directory.  On the handheld
-			// /home/EasyJ2me (the WORK folder) exists but the app cannot create files
-			// in it: Files.createDirectories() returned normally (the folder existed)
-			// while File.createNewFile() failed with "No such file or directory".
-			// Probe it and fall back to <save_dir>/j2me-data.
-			String base = null;
-			try
-			{
-				File probe = new File(target, "rms");
-				probe.mkdirs();
-				File test = new File(probe, ".easyj2me-write-test");
-				boolean ok = test.createNewFile();
-				if (ok) ok = test.delete();
-				if (ok && probe.isDirectory()) base = target.getAbsolutePath();
-			}
-			catch (Throwable t) { }
-			if (base == null)
-			{
-				File fb = new File(dataDir.getAbsoluteFile().getParentFile(), "j2me-data");
-				fb.mkdirs();
-				base = fb.getAbsolutePath();
-			}
-			String dp = base;
-			if (!dp.endsWith(File.separator)) dp += File.separator;
-			Mobile.getPlatform().dataPath = dp;
 		}
+		// v0.1.2: each program's writable data (RecordStore) lives in its own folder
+		// named after the JAR, inside the app's own writable data directory.  The
+		// native side creates that folder and passes it as DATA in start.txt.
+		File dataBase = null;
+		if (gameDataDir != null && gameDataDir.length() > 0) dataBase = new File(gameDataDir);
+		if (dataBase == null) dataBase = new File(dataDir.getAbsoluteFile().getParentFile(), "j2me-data");
+		dataBase.mkdirs();
+		new File(dataBase, "rms").mkdirs();
+		String dp = dataBase.getAbsolutePath();
+		if (!dp.endsWith(File.separator)) dp += File.separator;
+		Mobile.getPlatform().dataPath = dp;
+
+		// Carry old saves over once: before v0.1.2 the RecordStore data sat in
+		// <workDir>/rms/<suite name>/.  If the new per-program folder has none of
+		// that suite yet, copy it there.
+		try
+		{
+			String suite = loader.suitename;
+			if (suite != null && suite.length() > 0 && workDir != null && workDir.length() > 0)
+			{
+				File oldSuite = new File(new File(workDir, "rms"), suite);
+				File newSuite = new File(new File(dataBase, "rms"), suite);
+				if (oldSuite.isDirectory() && !newSuite.exists()) copyTree(oldSuite, newSuite);
+			}
+		}
+		catch (Throwable t) { }
 
 		Thread midlet = new Thread(null, new Runnable()
 		{
@@ -283,6 +287,33 @@ public class EasyJ2meHost
 			try { Thread.sleep(3600000L); }
 			catch (InterruptedException e) { }
 		}
+	}
+
+	private static void copyTree(File src, File dst) throws IOException
+	{
+		if (src.isDirectory())
+		{
+			dst.mkdirs();
+			File[] kids = src.listFiles();
+			if (kids != null)
+			{
+				for (int i = 0; i < kids.length; i++) copyTree(kids[i], new File(dst, kids[i].getName()));
+			}
+			return;
+		}
+		InputStream in = new FileInputStream(src);
+		try
+		{
+			java.io.OutputStream out = new java.io.FileOutputStream(dst);
+			try
+			{
+				byte[] buf = new byte[8192];
+				int n;
+				while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+			}
+			finally { out.close(); }
+		}
+		finally { in.close(); }
 	}
 
 	private static String stripTrailingCr(String s)

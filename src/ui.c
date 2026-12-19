@@ -1008,13 +1008,13 @@ static void render_overlay_root(J2meUi *ui, const UiScene *scene)
                  text_zh_or_en(en, "程序菜单", "Program menu"));
     ui_text_right(ui, x + w - 24.0f, y + 36.0f, FONT_CAPTION, PAL.faint, "MENU");
 
-    const char *labels_en[] = { "Display settings", "Key mapping", "Phone & sound", "J2ME directory", "About", "Exit" };
-    const char *labels_zh[] = { "显示设置", "按键映射", "机型与声音", "J2ME 目录", "关于", "退出" };
+    const char *labels_en[] = { "Display settings", "Key mapping", "Phone & sound", "Install location", "About", "Exit" };
+    const char *labels_zh[] = { "显示设置", "按键映射", "机型与声音", "程序安装位置", "关于", "退出" };
     const char *subs_en[] = { "Position, scaling, orientation, frame rate", "What each pad input sends to the game",
                               "Phone key layout, volume and frame rate", "Choose where .jar games live",
                               "Version, runtime and credits", "Leave the running game" };
     const char *subs_zh[] = { "位置 · 缩放方式 · 旋转方向 · 帧率", "设置实体按键发送给游戏的按键",
-                              "手机键位、音量与帧率", "自定义 J2ME 游戏所在目录", "版本、运行时与致谢", "停止当前游戏或退出模拟器" };
+                              "手机键位、音量与帧率", "选择游戏所在的 J2ME 目录", "版本、运行时与致谢", "停止当前游戏或退出模拟器" };
     const char *nums[] = { "01", "02", "03", "04", "05", "06" };
     float rows_y = y + 80.0f, row_h = 48.0f, gap = 4.0f;
     for (int i = 0; i < LOGIC_ROOT_ITEMS; ++i) {
@@ -1333,67 +1333,35 @@ static void render_overlay_directory(J2meUi *ui, const UiScene *scene)
     const AppLogic *logic = scene->logic;
     const DirectoryBrowser *browser = scene->directory;
     float w = fminf(608.0f, ui->vw - 24.0f);
-    float h = fminf(464.0f, ui->vh - 16.0f);
+    float h = fminf(360.0f, ui->vh - 16.0f);
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 20.0f);
     ui_round_rect(ui, x + 22.0f, y + 16.0f, 30.0f, 4.0f, 2.0f, PAL.accent);
     ui_text_bold(ui, x + 22.0f, y + 26.0f, FONT_TITLE, PAL.text,
-                 text_zh_or_en(en, "J2ME 目录设置", "J2ME directory"));
-    overlay_tag_right(ui, x + w - 22.0f, y + 28.0f, "FOLDER");
-    ui_text(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted, text_zh_or_en(en, "当前浏览", "Browsing"));
-    ui_text_ellipsis(ui, x + 24.0f, y + 88.0f, FONT_BODY, PAL.accent_soft, browser->current, w - 48.0f);
-    char default_line[EASYJ2ME_MAX_PATH + 24];
-    snprintf(default_line, sizeof(default_line), "%s%s",
-             en ? "Default: " : "默认：", scene->default_data_root ? scene->default_data_root : "");
-    ui_text_ellipsis(ui, x + 24.0f, y + 120.0f, FONT_CAPTION, PAL.faint, default_line, w - 48.0f);
+                 text_zh_or_en(en, "程序安装位置", "Program install location"));
+    overlay_tag_right(ui, x + w - 22.0f, y + 28.0f, "J2ME");
+    ui_text(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted,
+            text_zh_or_en(en, "选择游戏所在的 J2ME 目录，按 A 确认",
+                          "Choose the J2ME folder that holds your games, then press A"));
 
-    float rows_y = y + 150.0f, row_h = 37.0f, gap = 2.0f;
-    int visible = 6;
-    if (visible > browser->count) visible = browser->count;
-    int first = logic->dir_focus - visible / 2;
-    if (first < 0) first = 0;
-    if (first + visible > browser->count) first = browser->count - visible;
-    if (first < 0) first = 0;
-    if (browser->count == 0) {
-        ui_text(ui, x + 30.0f, rows_y + 10.0f, FONT_BODY, PAL.muted,
-                browser->error[0] ? browser->error : text_zh_or_en(en, "没有可浏览的目录", "No directory to browse"));
-    }
-    for (int row = 0; row < visible; ++row) {
-        int index = first + row;
-        const DirectoryEntry *entry = &browser->entries[index];
-        bool selected = logic->dir_focus == index;
-        float ry = rows_y + row * (row_h + gap);
+    float rows_y = y + 104.0f, row_h = 62.0f, gap = 8.0f;
+    for (int i = 0; i < browser->count; ++i) {
+        const DirectoryEntry *entry = &browser->entries[i];
+        bool selected = logic->dir_focus == i;
+        bool current = scene->data_root && strcmp(entry->path, scene->data_root) == 0;
+        float ry = rows_y + i * (row_h + gap);
         SDL_Color bg = selected ? color_rgba(52, 45, 38, 250) : color_rgba(19, 34, 54, 232);
         SDL_Color border = selected ? color_rgba(255, 184, 77, 190) : color_rgba(45, 68, 98, 220);
-        ui_round_outline(ui, x + 20.0f, ry, w - 40.0f, row_h, 9.0f, border, bg);
-        if (selected) ui_round_rect(ui, x + 20.0f, ry + 8.0f, 3.0f, row_h - 16.0f, 1.5f, PAL.accent);
-        char label[320];
-        const char *text;
-        if (entry->kind == DIRECTORY_ENTRY_APPLY) text = text_zh_or_en(en, "使用此目录", "Use this directory");
-        else if (entry->kind == DIRECTORY_ENTRY_PARENT) text = text_zh_or_en(en, "上一级目录", "Parent folder");
-        else if (entry->kind == DIRECTORY_ENTRY_DEFAULT) text = text_zh_or_en(en, "恢复默认目录", "Use the default directory");
-        else {
-            snprintf(label, sizeof(label), "%s%s", en ? "[DIR] " : "目录  ", entry->name);
-            text = label;
-        }
-        ui_text_ellipsis(ui, x + 34.0f, ry + 3.0f, FONT_BODY, selected ? PAL.accent_soft : PAL.text, text, w - 82.0f);
-        if (entry->kind == DIRECTORY_ENTRY_APPLY) {
-            ui_text_right(ui, x + w - 30.0f, ry + 3.0f, FONT_BODY, selected ? PAL.accent : PAL.faint, "A");
-        } else if (entry->kind == DIRECTORY_ENTRY_SUBDIR) {
-            ui_text_right(ui, x + w - 30.0f, ry + 3.0f, FONT_BODY, selected ? PAL.accent : PAL.faint, ">");
-        }
-    }
-    if (browser->count > 0) {
-        char position[64];
-        snprintf(position, sizeof(position), "%d / %d", logic->dir_focus + 1, browser->count);
-        ui_text_right(ui, x + w - 24.0f, y + h - 76.0f, FONT_CAPTION, PAL.faint, position);
-        ui_text_ellipsis(ui, x + 24.0f, y + h - 76.0f, FONT_CAPTION, PAL.faint,
-                         text_zh_or_en(en, "只显示文件夹；不跟随符号链接", "Folders only; symlinks are not followed"),
-                         w - 130.0f);
+        ui_round_outline(ui, x + 20.0f, ry, w - 40.0f, row_h, 12.0f, border, bg);
+        if (selected) ui_round_rect(ui, x + 20.0f, ry + 12.0f, 4.0f, row_h - 24.0f, 2.0f, PAL.accent);
+        ui_text_bold(ui, x + 40.0f, ry + 14.0f, FONT_BODY, selected ? PAL.accent_soft : PAL.text,
+                     entry->path);
+        if (current) ui_text_right(ui, x + w - 32.0f, ry + 18.0f, FONT_CAPTION, PAL.mint,
+                                   text_zh_or_en(en, "当前", "Current"));
     }
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
-        { "A", text_zh_or_en(en, "进入 / 设定", "Open / apply") },
+        { "A", text_zh_or_en(en, "确认", "Confirm") },
         { "B", text_zh_or_en(en, "返回", "Back") },
     };
     draw_hints_centered(ui, x + w * 0.5f, y + h - 36.0f, hints, 3, FONT_CAPTION);
