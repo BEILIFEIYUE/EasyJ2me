@@ -354,3 +354,4 @@ first release; do not promote to stable without the player's approval.  Never co
   (only on errors) and MIDletLoader.describeFailure no longer appends the @ stack frames to the toast text.
   (b) the old '游戏已退出：at sun.reflect...' stack toast (photo from v1.5.12): if host_log_tail() starts with 'at '
   the tail is not put into the toast (message stays 游戏已退出), log is still copied.
+- v0.1.4: v0.1.3 still failed CS狙击手 on device (InvocationTargetException -> NullPointerException) and no log arrived (data_root on TF2 is read-only so easyj2me-last.log copy failed). RecordStore now keeps a static lastError string (path/open/read exceptions) that MIDletLoader.describeFailure appends to the toast in square brackets; app_copy_host_log now also writes the log to /home/EasyJ2me/easyj2me-last.log (or /home) on device (GIZLET_APP_DIR set), regardless of data_root.

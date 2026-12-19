@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "0.1.3"
+#define EASYJ2ME_VERSION "0.1.4"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -1007,6 +1007,27 @@ static void app_copy_host_log(App *app)
             fclose(src);
         }
     }
+    /* v0.1.4: also put easyj2me-last.log to a writable, user-visible place on the
+     * handheld.  When the J2ME directory is a read-only TF2/USB folder the copy
+     * above fails, so write the log to /home/EasyJ2me (or /home) as well. */
+#ifndef _WIN32
+    if (getenv("GIZLET_APP_DIR")) {
+        const char *home_dir = directory_exists("/home/EasyJ2me") ? "/home/EasyJ2me" : "/home";
+        char hpath[MAX_PATH_LEN + 32];
+        snprintf(hpath, sizeof(hpath), "%s/easyj2me-last.log", home_dir);
+        FILE *src = fopen(to, "rb");
+        if (src) {
+            FILE *dst = fopen(hpath, "wb");
+            if (dst) {
+                char b3[4096];
+                size_t n3;
+                while ((n3 = fread(b3, 1, sizeof(b3), src)) > 0) fwrite(b3, 1, n3, dst);
+                fclose(dst);
+            }
+            fclose(src);
+        }
+    }
+#endif
 }
 
 /* Non-blocking replacement for the old app_wait_host_status() loop.  The UI

@@ -205,6 +205,13 @@ public class MIDletLoader extends URLClassLoader
 		StringBuilder sb = new StringBuilder();
 		sb.append(e);
 		if (c != e) sb.append(" -> ").append(c);
+		try
+		{
+			// v0.1.4: if a RecordStore open failed just before, show its reason in the toast.
+			String rs = javax.microedition.rms.RecordStore.lastError;
+			if (rs != null) sb.append(" [").append(rs).append("]");
+		}
+		catch (Throwable ignored) { }
 		return sb.toString();
 	}
 

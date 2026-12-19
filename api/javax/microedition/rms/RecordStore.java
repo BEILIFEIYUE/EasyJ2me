@@ -32,6 +32,9 @@ public class RecordStore
 	public static final int AUTHMODE_ANY = 1;
 	public static final int AUTHMODE_PRIVATE = 0;
 
+	/* v0.1.4: last RecordStore open/read failure, shown in the error toast to help diagnostics. */
+	public static String lastError = null;
+
 
 	private String name;
 
@@ -80,6 +83,7 @@ public class RecordStore
 		catch (Exception e)
 		{
 			// v0.1.3: include the exception in host.log for diagnostics.
+			lastError = "RecordStore path: " + e + " (" + rmsPath + ")";
 			System.out.println("Problem Creating Record Store Path: "+rmsPath);
 			e.printStackTrace();
 			throw(new RecordStoreException("Problem Creating Record Store Path "+rmsPath));
@@ -104,6 +108,7 @@ public class RecordStore
 			}
 			catch (Exception e)
 			{
+				lastError = "RecordStore open: " + e + " (" + rmsFile + ")";
 				System.out.println("Problem Opening Record Store (createIfNecessary "+createIfNecessary+"): "+rmsFile);
 				e.printStackTrace();
 				throw(new RecordStoreException("Problem Opening Record Store (createIfNecessary "+createIfNecessary+"): "+rmsFile));
@@ -133,6 +138,7 @@ public class RecordStore
 		}
 		catch (Exception e)
 		{
+			lastError = "RecordStore read: " + e + " (" + rmsFile + ")";
 			System.out.println("Problem Reading Record Store: "+rmsFile);
 			System.out.println(e.getMessage());
 			throw(new RecordStoreException("Problem Reading Record Store: "+rmsFile));
