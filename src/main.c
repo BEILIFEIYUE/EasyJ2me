@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.13"
+#define EASYJ2ME_VERSION "1.5.14"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -875,8 +875,14 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     return true;
 }
 
+static void app_copy_host_log(App *app);
+
 static void app_finish_game_exit(App *app, const char *toast, Uint32 toast_ms)
 {
+    /* v1.5.14: always keep a copy of host.log (to <data_root>/easyj2me-last.log)
+     * when a game ends - it used to be copied only on error / self-exit paths,
+     * so a normal "leave the game" produced no fresh log for diagnostics. */
+    app_copy_host_log(app);
     logic_set_library(&app->logic, app->programs.count);
     app->starting_program = false;
     app->host_wait_start = false;

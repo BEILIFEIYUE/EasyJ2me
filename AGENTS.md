@@ -236,3 +236,6 @@ first release; do not promote to stable without the player's approval.  Never co
   MobilePlatform.dataPath to <session>/j2me-data/ (dataDir.getAbsoluteFile().getParentFile()).  Log prints
   "EASYJ2ME rms probe: ... ok=false" and "EASYJ2ME RMS dir fallback: ...".  Keys were confirmed delivered in
   that log: EASYKEY +/- 56/54/-6 -> CGame.
+
+- v1.5.14: app_finish_game_exit() now always calls app_copy_host_log(), so the log is refreshed on a normal
+  user-initiated exit too (before it was only copied on error / MIDlet self-exit paths).
