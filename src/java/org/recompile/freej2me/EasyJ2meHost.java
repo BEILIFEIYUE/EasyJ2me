@@ -253,6 +253,18 @@ public class EasyJ2meHost
 		if (!dp.endsWith(File.separator)) dp += File.separator;
 		Mobile.getPlatform().dataPath = dp;
 
+		// v0.1.5: pre-create the per-game RMS suite folder with java.io.File.mkdirs()
+		// (which works on the handheld where Files.createDirectories() does not
+		// reliably create the tree) and report if it is still missing.
+		try
+		{
+			File rmsSuite = new File(new File(dataBase, "rms"), loader.suitename);
+			if (!rmsSuite.isDirectory()) rmsSuite.mkdirs();
+			if (!rmsSuite.isDirectory())
+				System.out.println("easyj2me: rms suite dir missing: " + rmsSuite.getAbsolutePath());
+		}
+		catch (Throwable t) { System.out.println("easyj2me: rms suite dir error: " + t); }
+
 		// Carry old saves over once: before v0.1.2 the RecordStore data sat in
 		// <workDir>/rms/<suite name>/.  If the new per-program folder has none of
 		// that suite yet, copy it there.

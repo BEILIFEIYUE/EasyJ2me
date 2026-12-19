@@ -78,7 +78,18 @@ public class RecordStore
 
 		try
 		{
-			Files.createDirectories(Paths.get(rmsPath));
+			// v0.1.5: File.mkdirs() first and verify (Files.createDirectories() can
+			// return without creating the folder on the handheld).
+			File rmsDir = new File(rmsPath);
+			if (!rmsDir.isDirectory()) rmsDir.mkdirs();
+			File rmsParent = new File(rmsFile).getParentFile();
+			if (rmsParent != null && !rmsParent.isDirectory()) rmsParent.mkdirs();
+			if (!rmsDir.isDirectory() || (rmsParent != null && !rmsParent.isDirectory())) {
+				System.out.println("easyj2me: RMS mkdirs failed: " + rmsPath);
+				Files.createDirectories(Paths.get(rmsPath));
+				java.nio.file.Path parent = Paths.get(rmsFile).getParent();
+				if (parent != null) Files.createDirectories(parent);
+			}
 		}
 		catch (Exception e)
 		{
