@@ -53,7 +53,7 @@ Scripted captures support the pad: `u`/`d`/`l`/`r` press, `x-` releases, so
 `src/host.c` starts `java -Xmx512m -cp <host.jar>:<api.jar> org.recompile.freej2me.EasyJ2meHost`
 with the working directory set to `<save_dir>/session` and stdout on a pipe.  The launcher is the
 **bundled** one: first launch unpacks `runtime/jre.tar.gz` into `<save_dir>/jre` (marker
-`.easyj2me-jre8`) with `tar`, then uses `<save_dir>/jre/bin/java`.  `EASYJ2ME_JAVA`, `JAVA_HOME`,
+`.easyj2me-jre8-v2`) with `tar`, then uses `<save_dir>/jre/bin/java`.  `EASYJ2ME_JAVA`, `JAVA_HOME`,
 `GIZLET_TOOLSET_*`, `PATH` and `<app_dir>/runtime/jre` are only fallbacks, so the app never depends
 on a system JVM.
 On the device the host jars ship inside the `.gzl` (`runtime/bin`), while the game library
@@ -115,9 +115,12 @@ only).
   `FONT_HEADER=40`; `ui_text`/`ui_text_width` enforce the 24 px floor at 640x480 and the layouts
   are sized for it (library rows 60 px, two-line hint footer, full-height 608 px overlays).
   After adding UI strings run `scripts/subset_font.py` so the bundled font has the glyphs.
-- `scripts/trim_jre.py` trims the bundled JRE (no fonts, splash/management/JFR/Nashorn, no
-  AWT/sound native libs; full `rt.jar` and HotSpot kept): 106.3 -> 93.0 MiB unpacked, 40.2 -> 32.7 MiB
-  compressed.  If a game needs something removed, package with `EASYJ2ME_FULL_JRE=1`.
+- `scripts/trim_jre.py` trims the bundled JRE (no splash/management/JFR/Nashorn, no sound natives,
+  no X11 xawt; full `rt.jar` and HotSpot kept).  Headless AWT natives MUST stay: libawt.so,
+  libawt_headless.so, libfontmanager.so, libfreetype.so, liblcms.so, libjpeg.so and lib/cmm —
+  FreeJ2ME's Graphics2D reaches ColorModel, which calls System.loadLibrary("awt"); dropping it
+  gave `UnsatisfiedLinkError ... at java.awt.image.ColorModel$1.run` for every game.
+  If a game needs something removed, package with `EASYJ2ME_FULL_JRE=1`.
 - The `.gzl` zip must not contain symlinks; all files are regular files inside the zip.
   `check-project.py` must report 0 errors before publishing; `scripts/dev.sh` is the documented entry.
 

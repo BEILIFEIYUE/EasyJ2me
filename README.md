@@ -81,7 +81,7 @@ sends real arrow keys.  Settings live in `settings.ini` under the profile's save
 6. **Build.**  `zig cc -target aarch64-linux-gnu.2.36` builds `bin/easy-j2me` from the seven C
    sources with only SDL2 as a dynamic dependency (from Runtime 1).  `runtime/jre.tar.gz` carries an
    OpenJDK 8 aarch64 JRE; the first launch unpacks it into `<save_dir>/jre` (marked with
-   `.easyj2me-jre8`) and the FreeJ2ME host runs on it.  No browser (web) package exists: the
+   `.easyj2me-jre8-v2`) and the FreeJ2ME host runs on it.  No browser (web) package exists: the
    FreeJ2ME core needs a JVM, which the web player does not provide.
 7. `scripts/squashfs.py` (pure-Python SquashFS 4.0 writer/reader with a round-trip test) is kept as
    a packaging utility for SquashFS payloads; the published app does not need one.

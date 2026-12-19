@@ -5,15 +5,20 @@ Usage: python scripts/trim_jre.py SRC_JRE DEST_DIR
 
 Keeps everything the host can reach (full rt.jar/resources.jar/charsets, the
 HotSpot JVM, headless AWT for BufferedImage/Graphics2D, ImageIO, security) and
-drops what a MIDlet player never loads: fonts, splash/looks/images, debugging
+drops what a MIDlet player never loads: docs, splash/looks images, debugging
 (jdwp/hprof/instrument), JMX/JFR/management, the JS engine (Nashorn + jjs),
-applet/plugin support and the AWT/Sound native libraries (the host does its own
-audio and only asks AWT for integer rasters).
+applet/plugin support, the Sound native libraries (the host does its own audio)
+and the X11 (xawt) toolkit.
 
-Measured on Zulu 8u514 aarch64: 106.3 MiB -> 88.6 MiB unpacked, and the
-runtime/jre.tar.gz inside the .gzl drops from 40.2 MiB to ~31.8 MiB.
+Headless AWT natives MUST stay: libawt.so, libawt_headless.so,
+libfontmanager.so, libfreetype.so, liblcms.so and libjpeg.so.  FreeJ2ME's
+Graphics2D path reaches java.awt.image.ColorModel, whose static initialiser
+calls System.loadLibrary("awt"); dropping libawt.so crashed every MIDlet with
+UnsatisfiedLinkError (the toast showed "游戏已退出: Exception in thread main
+java.lang.UnsatisfiedLinkError ... at java.awt.image.ColorModel$1.run").
+
 scripts/dev.py uses this by default; set EASYJ2ME_FULL_JRE=1 to bundle the
-untrimmed JRE instead (fallback if some game hits a removed part).
+untrimmed JRE instead.
 """
 from __future__ import annotations
 
@@ -29,7 +34,6 @@ DROP_DIRS = [
     "lib/applet",
     "lib/management",
     "lib/jfr",
-    "lib/cmm",          # colour management profiles (no colour transforms in the host)
 ]
 
 DROP_FILES = [
@@ -76,14 +80,11 @@ DROP_FILES = [
     "lib/aarch64/libjsound.so",
     "lib/aarch64/libjsoundalsa.so",
     "lib/aarch64/libnpt.so",
-    "lib/aarch64/libawt.so",
-    "lib/aarch64/libawt_headless.so",
-    "lib/aarch64/libawt_xawt.so",
-    "lib/aarch64/libfontmanager.so",
-    "lib/aarch64/libfreetype.so",
-    "lib/aarch64/liblcms.so",
-    "lib/aarch64/libjpeg.so",
-    "lib/aarch64/libnpt.so",
+    # Headless AWT natives are NOT dropped: FreeJ2ME's Graphics2D path reaches
+    # java.awt.image.ColorModel, whose static initialiser calls
+    # System.loadLibrary("awt").  Without libawt.so the MIDlet dies with
+    # UnsatisfiedLinkError: no awt in java.library.path.
+    "lib/aarch64/libawt_xawt.so",   # X11 toolkit only; headless never loads it
 ]
 
 
