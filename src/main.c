@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.2.3"
+#define EASYJ2ME_VERSION "1.2.4"
 #define MAX_PATH_LEN 1024
 #define FAVORITES_MAX 16384
 /* 8-way pad synthesis: the D-pad and the left stick are merged into one
@@ -702,6 +702,23 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     }
     snprintf(app->host_media_dir, sizeof(app->host_media_dir), "%s", media);
 
+    /* The JVM turns file names into bytes with sun.jnu.encoding.  On Gizlet OS
+     * that can be US-ASCII (the launcher's locale), so a JAR with a Chinese or
+     * other non-ASCII name under /home/EasyJ2me looks missing to java.io.File.
+     * Hand the JVM an ASCII-only symlink in the session folder instead: the
+     * kernel resolves the target's raw bytes, whatever the locale is.  The
+     * original path stays in host.log's header for diagnostics. */
+    char jar_arg[MAX_PATH_LEN];
+    snprintf(jar_arg, sizeof(jar_arg), "%s", jar_path);
+#ifndef _WIN32
+    {
+        char alias[MAX_PATH_LEN];
+        join_path(alias, sizeof(alias), media, "game.jar");
+        unlink(alias);
+        if (symlink(jar_arg, alias) == 0) snprintf(jar_arg, sizeof(jar_arg), "%s", alias);
+    }
+#endif
+
     HostPaths paths;
     memset(&paths, 0, sizeof(paths));
     snprintf(paths.java_bin, sizeof(paths.java_bin), "%s", app->java_bin);
@@ -710,7 +727,7 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     snprintf(paths.java_opts, sizeof(paths.java_opts), "%s", getenv("EASYJ2ME_JAVA_OPTS") ? getenv("EASYJ2ME_JAVA_OPTS") : "");
     snprintf(paths.media_dir, sizeof(paths.media_dir), "%s", media);
     snprintf(paths.work_dir, sizeof(paths.work_dir), "%s", app->data_root);
-    snprintf(paths.jar_path, sizeof(paths.jar_path), "%s", jar_path);
+    snprintf(paths.jar_path, sizeof(paths.jar_path), "%s", jar_arg);
     paths.lcd_width = HOST_LCD_WIDTH;
     paths.lcd_height = HOST_LCD_HEIGHT;
 

@@ -109,6 +109,8 @@ The bundled Java host writes its stdout/stderr to `<save_dir>/session/host.log`;
 first frame, the failing message (for example a JVM error or a missing library) is appended to the
 "Java runtime did not start" toast and the full log is copied to `<save_dir>/host.log`. Send that
 text when reporting a launch failure.
+On Linux the JAR is passed to Java through an ASCII `game.jar` symlink in the session folder, so
+non-ASCII game file names do not depend on the JVM's filename charset.
 
 ## Verification status
 

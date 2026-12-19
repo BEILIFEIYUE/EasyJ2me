@@ -88,8 +88,11 @@ a status line it falls back to the last non-header lines.  The full log is copie
 to `<save_dir>/host.log`.  The toast wraps onto multiple lines when the text does
 not fit one line (`render_toast` + `ui_wrapped_lines`).  The child also records
 `execv(<java>) failed: <errno text>` when the binary cannot be executed at all.
-Java gets `-Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8` on POSIX so non-ASCII
-JAR names work whatever the launcher locale is.  `EASYJ2ME_DEBUG_PATHS=1` makes
+On POSIX the JAR is handed to Java through an ASCII-only symlink `<save_dir>/session/game.jar`
+(`host_launch`) because `sun.jnu.encoding` may be US-ASCII under the launcher's locale and
+`java.io.File` would then report a Chinese-named JAR as missing; the kernel resolves the symlink
+target's raw bytes.  The original path is kept in the log header (` jar: ...`, skipped by the
+toast filter).  Java also gets `-Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8` on POSIX.  `EASYJ2ME_DEBUG_PATHS=1` makes
 the native side print the resolved java/app/save paths to stderr (desktop preview
 only).
 

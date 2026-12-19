@@ -314,10 +314,12 @@ bool host_start(const HostPaths *paths, HostStatus *status)
     HANDLE log_handle = CreateFileA(log_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
                                     CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (log_handle != INVALID_HANDLE_VALUE) {
-        char header[1024];
-        int n = snprintf(header, sizeof(header), "easyj2me host launch\r\n java: %s\r\n classpath: %s\r\n",
-                         paths->java_bin, paths->classpath);
+        char header[2600];
+        int n = snprintf(header, sizeof(header), "easyj2me host launch\r\n java: %s\r\n jar: %s\r\n",
+                         paths->java_bin, paths->jar_path);
         DWORD written = 0;
+        if (n > 0) WriteFile(log_handle, header, (DWORD)n, &written, NULL);
+        n = snprintf(header, sizeof(header), " classpath: %s\r\n", paths->classpath);
         if (n > 0) WriteFile(log_handle, header, (DWORD)n, &written, NULL);
     }
 
@@ -386,10 +388,15 @@ bool host_start(const HostPaths *paths, HostStatus *status)
     snprintf(log_path, sizeof(log_path), "%s/host.log", paths->media_dir);
     int log_fd = open(log_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (log_fd >= 0) {
-        char header[1200];
+        char header[2600];
         int hn = snprintf(header, sizeof(header),
-                          "easyj2me host launch\n java: %s\n classpath: %s\n",
-                          paths->java_bin, paths->classpath);
+                          "easyj2me host launch\n java: %s\n jar: %s\n",
+                          paths->java_bin, paths->jar_path);
+        if (hn > 0) {
+            ssize_t ignored = write(log_fd, header, (size_t)hn);
+            (void)ignored;
+        }
+        hn = snprintf(header, sizeof(header), " classpath: %s\n", paths->classpath);
         if (hn > 0) {
             ssize_t ignored = write(log_fd, header, (size_t)hn);
             (void)ignored;
@@ -533,7 +540,8 @@ void host_log_tail(char *out, size_t out_size)
         if (len > 0 && p[len - 1] == '\r') --len;
         bool header = (len >= 20 && strncmp(p, "easyj2me host launch", 20) == 0) ||
                       (len >= 6 && strncmp(p, " java:", 6) == 0) ||
-                      (len >= 11 && strncmp(p, " classpath:", 11) == 0);
+                      (len >= 11 && strncmp(p, " classpath:", 11) == 0) ||
+                      (len >= 5 && strncmp(p, " jar:", 5) == 0);
         if (!first && !header && len > 0) {
             if (fo) filtered[fo++] = '\n';
             size_t copy = len;
