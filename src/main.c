@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.0"
+#define EASYJ2ME_VERSION "1.5.1"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -684,13 +684,29 @@ static void app_initialize_paths(App *app, const char *save_dir_arg)
         for (int r = 0; r < 2 && !app->default_data_root[0]; ++r) {
             char probe[MAX_PATH_LEN];
             ensure_dir(roots[r]);
+            if (!directory_exists(roots[r])) continue;
+            bool usable = false;
             join_path(probe, sizeof(probe), roots[r], ".easyj2me-probe");
             FILE *f = fopen(probe, "wb");
             if (f) {
                 fclose(f);
                 remove(probe);
-                snprintf(app->default_data_root, sizeof(app->default_data_root), "%s", roots[r]);
+                usable = true;
             }
+#ifndef _WIN32
+            if (!usable) {
+                /* The folder the player made on the TF card may be readable but
+                 * not writable for the app (owner root / card permissions).  It
+                 * is still the directory they asked for, so accept an existing
+                 * readable folder rather than silently falling back to /home. */
+                DIR *d = opendir(roots[r]);
+                if (d) {
+                    closedir(d);
+                    usable = true;
+                }
+            }
+#endif
+            if (usable) snprintf(app->default_data_root, sizeof(app->default_data_root), "%s", roots[r]);
         }
         if (!app->default_data_root[0]) {
             join_path(app->default_data_root, sizeof(app->default_data_root), app->save_dir, "j2me");
@@ -2328,6 +2344,13 @@ int main(int argc, char *argv[])
     app_initialize_paths(&app, save_dir_arg);
     if (!fresh_settings) settings_load(&app.settings, app.settings_path);
     if (!fresh_settings) profile_load(&app);
+    /* The default moved from /home/EasyJ2me to the TF card path.  A settings
+     * file that still pins the old default as its data_dir is treated as "use
+     * the default" so the player's requested directory actually applies. */
+    if (app.default_data_root[0] && strcmp(app.default_data_root, "/home/EasyJ2me") != 0 &&
+        strcmp(app.settings.data_dir, "/home/EasyJ2me") == 0) {
+        app.settings.data_dir[0] = '\0';
+    }
     if (lcd_override_w > 0 && lcd_override_h > 0) {
         for (int i = 0; i < SCREEN_SIZE_CHOICE_COUNT; ++i) {
             if (settings_screen_width(i) == lcd_override_w && settings_screen_height(i) == lcd_override_h) {

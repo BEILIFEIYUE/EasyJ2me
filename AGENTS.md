@@ -61,7 +61,9 @@ with the working directory set to `<save_dir>/session` and stdout on a pipe.  Th
 on a system JVM.
 On the device the host jars ship inside the `.gzl` (`runtime/bin`), while the game library
 default lives at `/media/tf1/EasyJ2me` (TF card, created when missing and used if writable);
-if that is not writable it falls back to `/home/EasyJ2me`, then `<save_dir>/j2me`.  On the
+an existing `/media/tf1/EasyJ2me` is accepted even if only readable (a TF folder made by root/PC);
+only a missing/inaccessible one falls back to `/home/EasyJ2me`, then `<save_dir>/j2me`.  A stale
+`settings.data_dir=/home/EasyJ2me` (old default pinned explicitly) is cleared so the new default applies.  On the
 first launch that picks the TF default, JARs found in the old `/home/EasyJ2me` are copied there
 once (`migrate_legacy_jars_once`, marker `<save_dir>/.migrated-tf1`; the old folder is kept).  `apps/j2me/BeanSaga.jar` ships in the package as the default library seed.
 
@@ -174,3 +176,6 @@ Published from this computer to a hosted Gizlet with `gizlet-publish.py` (skill 
 `f41f812c2a595bb29c8a15e58f8b48de0805a611`).  Only the development channel is requested for the
 first release; do not promote to stable without the player's approval.  Never commit tokens or
 `dist/*.gzl`.
+
+- v1.5.1: the game-config switch drew its value over the right arrow (fixed: reserve the arrow width;
+  description now follows the state: 开/关).

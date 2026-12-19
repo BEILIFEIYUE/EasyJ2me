@@ -1444,18 +1444,24 @@ static void render_overlay_game_config(J2meUi *ui, const UiScene *scene)
         const char *label = i == 0 ? text_zh_or_en(en, "启用专属配置", "Use game profile")
                           : i == 1 ? text_zh_or_en(en, "显示设置", "Display settings")
                                    : text_zh_or_en(en, "按键映射", "Key mapping");
-        const char *desc = i == 0 ? text_zh_or_en(en, "关：使用系统默认设置", "Off: use the system defaults")
-                         : i == 1 ? text_zh_or_en(en, "屏幕尺寸、缩放、方向与帧率", "Screen size, scaling, orientation, frame rate")
-                                  : text_zh_or_en(en, "这个游戏专用的按键对应", "Buttons for this game");
+        const char *desc = i == 0
+            ? (logic->game_config_enabled ? text_zh_or_en(en, "开：这个游戏使用专属设置", "On: this game uses its own settings")
+                                          : text_zh_or_en(en, "关：使用系统默认设置", "Off: use the system defaults"))
+            : i == 1 ? text_zh_or_en(en, "屏幕尺寸、缩放、方向与帧率", "Screen size, scaling, orientation, frame rate")
+                     : text_zh_or_en(en, "这个游戏专用的按键对应", "Buttons for this game");
         ui_text_bold(ui, rx + 16.0f, ry + 4.0f, FONT_BODY, PAL.text, label);
         if (i == 0) {
             const char *value = logic->game_config_enabled ? text_zh_or_en(en, "开", "ON")
                                                            : text_zh_or_en(en, "关", "OFF");
+            /* Reserve room for the ">" arrow first: the value used to be drawn
+             * over it, so the switch read like "< 开" with a broken glyph. */
+            float aw = ui_text_width(ui, FONT_TITLE, ">");
             float vw = ui_text_width(ui, FONT_BODY, value);
-            float vx = rx + rw - 16.0f - vw;
+            float right_edge = rx + rw - 14.0f - aw - 6.0f;
+            float vx = right_edge - vw;
             ui_text(ui, vx - 30.0f, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, "<");
             ui_text_bold(ui, vx, ry + 10.0f, FONT_BODY, selected ? PAL.accent : PAL.muted, value);
-            ui_text_right(ui, rx + rw - 16.0f, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, ">");
+            ui_text_right(ui, rx + rw - 14.0f, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, ">");
             ui_text_ellipsis(ui, rx + 16.0f, ry + 36.0f, FONT_CAPTION, selected ? PAL.muted : PAL.faint,
                              desc, rw - 32.0f);
         } else {
