@@ -253,6 +253,9 @@ static bool host_write_start_file(const HostPaths *paths)
     bool ok = fprintf(file, "WIDTH\t%d\nHEIGHT\t%d\n", 
                       paths->lcd_width > 0 ? paths->lcd_width : HOST_LCD_WIDTH,
                       paths->lcd_height > 0 ? paths->lcd_height : HOST_LCD_HEIGHT) > 0;
+    if (ok && paths->lcd_auto) {
+        ok = fprintf(file, "AUTO\t1\n") > 0;
+    }
     if (ok) {
         ok = fprintf(file, "WORK\t%s\n", paths->work_dir) > 0;
     }

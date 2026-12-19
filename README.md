@@ -137,9 +137,17 @@ non-ASCII game file names do not depend on the JVM's filename charset.
 
 ## Emulated phone screen size
 
-Display settings has a **Screen size** row with common J2ME resolutions (240x320 default, 320x240,
-176x220, 176x208, 128x160, 128x128, 208x208, 240x400, 352x416, 360x640, 640x360, 480x800, 800x480).
-The chosen size is sent to the Java host in start.txt and is used for the whole frame pipeline:
-`frame.raw` is `w*h` RGB565 with stride `w`, `frame.size` is written before `frame.seq` is bumped, and
-the native LCD texture is recreated when the size changes.  The setting applies to the next game
-launch.  `--lcd WxH` on the preview command line selects a preset directly (for captures/tests).
+Display settings has a **Screen size** row.  Its default, **AUTO**, lets the Java host look at the JAR
+for a resolution hint before the MIDlet is created: the file name (`... 320x240 ....jar`), manifest
+attributes whose name mentions screen / display / resolution / lcd (for example
+`Nokia-MIDlet-Original-Display-Size: 320, 240`), or a sibling `.jad` with the same base name.  When a
+hint is found the whole frame pipeline uses it; with no hint AUTO falls back to 240x320 (MIDP has no
+standard "preferred resolution" query, so a JAR without a hint cannot be detected).
+
+The row can also be set by hand: 240x320, 320x240, 176x220, 176x208, 128x160, 128x128, 208x208,
+240x400, 352x416, 360x640, 640x360, 480x800, 800x480.  A manual choice always wins over hints.
+The chosen size is sent to the Java host in start.txt (AUTO adds `AUTO	1`); `frame.raw` is `w*h`
+RGB565 with stride `w`, `frame.size` is written before `frame.seq` is bumped, and the native LCD
+texture is recreated when the size changes.  The setting applies to the next game launch.
+`--lcd WxH` on the preview command line selects a manual preset directly (for captures/tests).
+

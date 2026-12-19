@@ -119,8 +119,13 @@ only).
   reads `store/icon.png` for the cover/preview sizes and `draw_logo()` in `ui.c` draws the same mark.
   `scripts/normalize_icon.py` flattened an earlier rounded-corner source; `scripts/icon_design.py` is only
   the old fallback when no `store/icon.png` exists.
-- Emulated screen size: `Settings.screen_size` (a `ScreenSizePreset`, default 240x320) is a row in
-  Display settings.  `host_launch()` passes its width/height in start.txt, the Java host builds
+- Emulated screen size: `Settings.screen_size` is a row in Display settings.  Default is
+  `SCREEN_SIZE_AUTO` (-1): `host.c` writes `AUTO\t1` in start.txt and the Java host
+  `detectScreenSize()` looks for a hint in the JAR file name, manifest attributes whose name contains
+  screen/display/resolution/lcd (e.g. Nokia-MIDlet-Original-Display-Size: 320, 240) or a sibling
+  .jad; it prints `EASYJ2ME screen auto-detected: WxH` and overrides the 240x320 base.  No hint ->
+  240x320.  A manual preset (0..COUNT-1) wins: no AUTO tag, start.txt WIDTH/HEIGHT are used.
+  `settings_step_screen_size()` cycles AUTO -> 240x320 -> 320x240 -> ... -> AUTO.  `host_launch()` passes its width/height in start.txt, the Java host builds
   `MobilePlatform(w,h)` and `writeFrame()` uses the raster's real `w x h` (stride w) and writes
   `frame.size` BEFORE bumping `frame.seq`; the native `host_take_frame()` reads `w*h*2` bytes and
   `app_update_lcd_texture()` recreates the RGB565 texture when the size differs (buffer is

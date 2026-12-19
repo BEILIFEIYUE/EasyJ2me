@@ -223,14 +223,18 @@ static void test_library_navigation_and_prompts(void)
     /* mode (1) -> screen size (2) -> orientation (3) -> frame rate (4). */
     logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
     logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
-    CHECK(logic.display_focus == 2 && logic.settings->screen_size == SCREEN_SIZE_240X320,
-          "display screen-size row is reachable and defaults to 240x320");
-    int size_before = s.screen_size;
+    CHECK(logic.display_focus == 2 && logic.settings->screen_size == SCREEN_SIZE_AUTO,
+          "display screen-size row is reachable and defaults to Auto");
     logic_handle_button(&logic, PAD_DPAD_RIGHT, true, &fx);
     logic_handle_button(&logic, PAD_DPAD_RIGHT, false, &fx);
-    CHECK(s.screen_size == (size_before + 1) % SCREEN_SIZE_CHOICE_COUNT, "right cycles the screen size");
+    CHECK(s.screen_size == SCREEN_SIZE_240X320, "right after Auto selects 240x320");
+    logic_handle_button(&logic, PAD_DPAD_RIGHT, true, &fx);
+    logic_handle_button(&logic, PAD_DPAD_RIGHT, false, &fx);
+    CHECK(s.screen_size == SCREEN_SIZE_320X240, "next right selects 320x240");
     CHECK(settings_screen_width(s.screen_size) == 320 && settings_screen_height(s.screen_size) == 240,
-          "second screen-size preset is 320x240");
+          "320x240 preset reports its size");
+    CHECK(settings_screen_width(SCREEN_SIZE_AUTO) == 240 && settings_screen_height(SCREEN_SIZE_AUTO) == 320,
+          "Auto falls back to the 240x320 Java default when the JAR has no hint");
     for (int i = 0; i < 2; ++i) {
         logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
         logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);

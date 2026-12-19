@@ -1001,7 +1001,7 @@ static const char *display_field_description(int field, bool en)
 {
     if (field == 0) return en ? "Vertical placement of the phone screen" : "手机画面在屏幕上的垂直位置";
     if (field == 1) return en ? "Fit keeps aspect; integers never overflow" : "自适应保持比例；整数缩放不超出屏幕";
-    if (field == 2) return en ? "Emulated phone screen size (next launch)" : "模拟手机屏幕分辨率（下次启动游戏生效）";
+    if (field == 2) return en ? "Auto-detect JAR screen or pick one" : "自动识别 JAR 屏幕；也可手动指定";
     if (field == 3) return en ? "Rotate the original phone picture" : "旋转原始手机画面";
     return en ? "Cap frame rate; Auto follows the game" : "限制画面帧率；自动则跟随游戏";
 }

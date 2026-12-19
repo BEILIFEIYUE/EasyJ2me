@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.2.9"
+#define EASYJ2ME_VERSION "1.3.0"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -733,6 +733,7 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     snprintf(paths.jar_path, sizeof(paths.jar_path), "%s", jar_arg);
     paths.lcd_width = settings_screen_width(app->settings.screen_size);
     paths.lcd_height = settings_screen_height(app->settings.screen_size);
+    paths.lcd_auto = app->settings.screen_size == SCREEN_SIZE_AUTO;
 
     HostStatus status;
     memset(&status, 0, sizeof(status));

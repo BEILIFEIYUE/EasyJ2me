@@ -49,6 +49,7 @@ typedef struct HostPaths {
     char jar_path[1024];
     int lcd_width;
     int lcd_height;
+    int lcd_auto;          /* 1 = let the Java host detect the screen size from the JAR */
 } HostPaths;
 
 typedef struct HostStatus {

@@ -351,7 +351,7 @@ static void change_display_setting(AppLogic *logic, int field, int direction, Lo
     if (!s) return;
     if (field == 0) s->position = wrap_index(s->position + direction, DISPLAY_POSITION_COUNT);
     else if (field == 1) s->mode = wrap_index(s->mode + direction, DISPLAY_MODE_COUNT);
-    else if (field == 2) s->screen_size = wrap_index(s->screen_size + direction, SCREEN_SIZE_CHOICE_COUNT);
+    else if (field == 2) s->screen_size = settings_step_screen_size(s->screen_size, direction);
     else if (field == 3) s->orientation = wrap_index(s->orientation + direction, DISPLAY_ORIENTATION_COUNT);
     else s->frame_rate = wrap_index(s->frame_rate + direction, FRAME_RATE_CHOICE_COUNT);
     add_effect(effects, LOGIC_EFFECT_SAVE_SETTINGS, 0, 0);

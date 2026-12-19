@@ -15,7 +15,7 @@ void settings_defaults(Settings *settings)
     memset(settings, 0, sizeof(*settings));
     settings->position = DISPLAY_POSITION_CENTER;
     settings->mode = DISPLAY_MODE_AUTO;
-    settings->screen_size = SCREEN_SIZE_240X320;
+    settings->screen_size = SCREEN_SIZE_AUTO;
     settings->orientation = DISPLAY_ORIENTATION_0;
     settings->sort_mode = PROGRAM_SORT_NAME_ASC;
     settings->frame_rate = FRAME_RATE_AUTO;
@@ -51,7 +51,20 @@ void settings_reset_mappings(Settings *settings)
 bool settings_valid_position(int value) { return value >= 0 && value < DISPLAY_POSITION_COUNT; }
 bool settings_valid_mode(int value) { return value >= 0 && value < DISPLAY_MODE_COUNT; }
 bool settings_valid_orientation(int value) { return value >= 0 && value < DISPLAY_ORIENTATION_COUNT; }
-bool settings_valid_screen_size(int value) { return value >= 0 && value < SCREEN_SIZE_CHOICE_COUNT; }
+bool settings_valid_screen_size(int value) { return value == SCREEN_SIZE_AUTO || (value >= 0 && value < SCREEN_SIZE_CHOICE_COUNT); }
+
+/* Display settings cycles  Auto -> 240x320 -> 320x240 -> ... -> Auto. */
+int settings_step_screen_size(int value, int direction)
+{
+    if (direction == 0) return value;
+    if (!settings_valid_screen_size(value)) value = SCREEN_SIZE_AUTO;
+    if (value == SCREEN_SIZE_AUTO) return direction > 0 ? 0 : SCREEN_SIZE_CHOICE_COUNT - 1;
+    int next = value + (direction > 0 ? 1 : -1);
+    if (next >= SCREEN_SIZE_CHOICE_COUNT) next = SCREEN_SIZE_AUTO;
+    if (next < 0) next = SCREEN_SIZE_CHOICE_COUNT - 1;
+    return next;
+}
+
 
 static const int kScreenWidths[SCREEN_SIZE_CHOICE_COUNT] = {
     240, 320, 176, 176, 128, 128, 208, 240, 352, 360, 640, 480, 800
@@ -63,11 +76,14 @@ static const char *const kScreenLabels[SCREEN_SIZE_CHOICE_COUNT] = {
     "240\u00d7320", "320\u00d7240", "176\u00d7220", "176\u00d7208", "128\u00d7160", "128\u00d7128",
     "208\u00d7208", "240\u00d7400", "352\u00d7416", "360\u00d7640", "640\u00d7360", "480\u00d7800", "800\u00d7480"
 };
-int settings_screen_width(int value) { return settings_valid_screen_size(value) ? kScreenWidths[value] : 240; }
-int settings_screen_height(int value) { return settings_valid_screen_size(value) ? kScreenHeights[value] : 320; }
+/* Auto (and any invalid value) uses the 240x320 Java default as the starting point;
+ * the Java host replaces it with a detected size when the JAR carries a hint. */
+int settings_screen_width(int value) { return value >= 0 && value < SCREEN_SIZE_CHOICE_COUNT ? kScreenWidths[value] : 240; }
+int settings_screen_height(int value) { return value >= 0 && value < SCREEN_SIZE_CHOICE_COUNT ? kScreenHeights[value] : 320; }
 const char *settings_screen_size_label(int value)
 {
-    return settings_valid_screen_size(value) ? kScreenLabels[value] : kScreenLabels[0];
+    if (value == SCREEN_SIZE_AUTO) return "AUTO";
+    return value >= 0 && value < SCREEN_SIZE_CHOICE_COUNT ? kScreenLabels[value] : kScreenLabels[0];
 }
 bool settings_valid_sort_mode(int value) { return value >= 0 && value < PROGRAM_SORT_COUNT; }
 bool settings_valid_frame_rate(int value) { return value >= 0 && value < FRAME_RATE_CHOICE_COUNT; }
