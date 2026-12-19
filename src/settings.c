@@ -19,8 +19,7 @@ void settings_defaults(Settings *settings)
     settings->orientation = DISPLAY_ORIENTATION_0;
     settings->sort_mode = PROGRAM_SORT_NAME_ASC;
     settings->frame_rate = FRAME_RATE_AUTO;
-    settings->phone = PHONE_NOKIA;
-    settings->key_compat = 1;   /* J2ME Loader style: feature-phone -1..-5 codes */
+    settings->phone = PHONE_GENERAL;   /* J2ME Loader style: feature-phone -1..-5 codes */
     settings->volume = 100;
     settings_reset_mappings(settings);
 }
@@ -128,7 +127,6 @@ bool settings_load(Settings *settings, const char *path)
         else if (strcmp(key, "sort") == 0 && settings_valid_sort_mode(number)) settings->sort_mode = number;
         else if (strcmp(key, "frame_rate") == 0 && settings_valid_frame_rate(number)) settings->frame_rate = number;
         else if (strcmp(key, "phone") == 0 && settings_valid_phone(number)) settings->phone = number;
-    else if (strcmp(key, "key_compat") == 0 && number >= 0 && number <= 2) settings->key_compat = number;
         else if (strcmp(key, "volume") == 0) {
             if (number < 0) number = 0;
             if (number > 100) number = 100;
@@ -159,14 +157,11 @@ bool settings_load(Settings *settings, const char *path)
         if (settings->mapping[PAD_L1] == J2ME_TARGET_STAR) settings->mapping[PAD_L1] = J2ME_TARGET_KEY_1;
         if (settings->mapping[PAD_R1] == J2ME_TARGET_POUND) settings->mapping[PAD_R1] = J2ME_TARGET_KEY_3;
     }
-    if (mapping_version < 4) {
-        /* v1.5.17: after looking at J2ME Loader, the default for directions/OK is
-         * the feature-phone code set (KEY_UP=-1, DOWN=-2, LEFT=-3, RIGHT=-4,
-         * FIRE=-5).  getGameAction() accepts both sets, so games using it still
-         * work, and games that compare raw keyCode (the old Nokia-era ones) now
-         * work out of the box.  The key-compat option can still pick KEY_NUM
-         * (50/56/52/54/53) or "both". */
-        settings->key_compat = 1;
+    if (mapping_version < 5) {
+        /* v1.5.18: key codes now follow the phone model; the new 通用 (GENERAL)
+         * model is the default and sends the J2ME Loader style -1..-5 codes.
+         * The separate "key compat" option is gone. */
+        settings->phone = PHONE_GENERAL;
     }
     return true;
 }
@@ -183,9 +178,8 @@ bool settings_save(const Settings *settings, const char *path)
     fprintf(file, "sort=%d\n", settings->sort_mode);
     fprintf(file, "frame_rate=%d\n", settings->frame_rate);
     fprintf(file, "phone=%d\n", settings->phone);
-    fprintf(file, "key_compat=%d\n", settings->key_compat);
     fprintf(file, "volume=%d\n", settings->volume);
-    fprintf(file, "mapping_version=%d\n", 4);
+    fprintf(file, "mapping_version=%d\n", 5);
     fprintf(file, "data_dir=%s\n", settings->data_dir);
     fprintf(file, "last_jar=%s\n", settings->last_jar);
     for (int i = 0; i < MAP_SOURCE_COUNT; ++i) {
@@ -237,6 +231,7 @@ const char *settings_phone_label(int value, bool english)
         case PHONE_NOKIA: return english ? "Nokia" : "诺基亚";
         case PHONE_SIEMENS: return english ? "Siemens" : "西门子";
         case PHONE_MOTOROLA: return english ? "Motorola" : "摩托罗拉";
+        case PHONE_GENERAL: return english ? "General" : "通用";
         default: return english ? "Standard" : "标准";
     }
 }
@@ -310,22 +305,42 @@ void settings_set_mapping(Settings *settings, int source, int target)
     settings->mapping[source] = settings_valid_mapping(target) ? target : J2ME_TARGET_NONE;
 }
 
-/* Key codes handed to Displayable.keyPressed()/Canvas.getGameAction().
- * Standard mode: J2ME KEY_NUM codes (OK=53, up=50, down=56, left=52, right=54).
- * key_compat (Nokia) mode: the old feature-phone codes -1=up -2=down -3=left
- * -4=right -5=fire/OK.  Many Chinese games (Nokia-era) compare keyCode directly
- * against those values, while getGameAction() knows both sets. */
+/* Key codes are chosen by the phone model (see settings_target_keycode). */
 int settings_target_keycode(const Settings *settings, int target)
 {
-    int nokia = settings && settings->key_compat == 1;
+    int phone = settings ? settings->phone : PHONE_GENERAL;
     switch (target) {
-        case J2ME_TARGET_SOFTLEFT: return -6;
-        case J2ME_TARGET_SOFTRIGHT: return -7;
-        case J2ME_TARGET_OK: return nokia ? -5 : 53;
-        case J2ME_TARGET_UP: return nokia ? -1 : 50;
-        case J2ME_TARGET_DOWN: return nokia ? -2 : 56;
-        case J2ME_TARGET_LEFT: return nokia ? -3 : 52;
-        case J2ME_TARGET_RIGHT: return nokia ? -4 : 54;
+        case J2ME_TARGET_SOFTLEFT:
+            if (phone == PHONE_SIEMENS) return -1;
+            if (phone == PHONE_MOTOROLA) return -21;
+            return -6;
+        case J2ME_TARGET_SOFTRIGHT:
+            if (phone == PHONE_SIEMENS) return -4;
+            if (phone == PHONE_MOTOROLA) return -22;
+            return -7;
+        case J2ME_TARGET_OK:
+            if (phone == PHONE_STANDARD) return 53;
+            if (phone == PHONE_MOTOROLA) return -20;
+            return -5;
+        case J2ME_TARGET_UP:
+            if (phone == PHONE_STANDARD) return 50;
+            if (phone == PHONE_SIEMENS) return -59;
+            return -1;
+        case J2ME_TARGET_DOWN:
+            if (phone == PHONE_STANDARD) return 56;
+            if (phone == PHONE_SIEMENS) return -60;
+            if (phone == PHONE_MOTOROLA) return -6;
+            return -2;
+        case J2ME_TARGET_LEFT:
+            if (phone == PHONE_STANDARD) return 52;
+            if (phone == PHONE_SIEMENS) return -61;
+            if (phone == PHONE_MOTOROLA) return -2;
+            return -3;
+        case J2ME_TARGET_RIGHT:
+            if (phone == PHONE_STANDARD) return 54;
+            if (phone == PHONE_SIEMENS) return -62;
+            if (phone == PHONE_MOTOROLA) return -5;
+            return -4;
         case J2ME_TARGET_KEY_0: return '0';
         case J2ME_TARGET_KEY_1: return '1';
         case J2ME_TARGET_KEY_2: return '2';
@@ -338,19 +353,6 @@ int settings_target_keycode(const Settings *settings, int target)
         case J2ME_TARGET_KEY_9: return '9';
         case J2ME_TARGET_STAR: return 42;
         case J2ME_TARGET_POUND: return 35;
-        default: return 0;
-    }
-}
-
-int settings_alt_keycode(const Settings *settings, int primary)
-{
-    if (!settings || settings->key_compat != 2) return 0;
-    switch (primary) {
-        case 50: return -1;
-        case 56: return -2;
-        case 52: return -3;
-        case 54: return -4;
-        case 53: return -5;
         default: return 0;
     }
 }

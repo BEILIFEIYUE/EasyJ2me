@@ -58,7 +58,8 @@ typedef enum PhoneMode {
     PHONE_NOKIA = 1,
     PHONE_SIEMENS = 2,
     PHONE_MOTOROLA = 3,
-    PHONE_MODE_COUNT = 4
+    PHONE_GENERAL = 4,      /* "通用": J2ME Loader style feature-phone -1..-5 key codes (default) */
+    PHONE_MODE_COUNT = 5
 } PhoneMode;
 
 typedef enum FrameRateSetting {
@@ -145,7 +146,6 @@ typedef struct Settings {
     int sort_mode;
     int frame_rate;
     int phone;
-    int key_compat;          /* 0 = standard KEY_NUM, 1 = Nokia -1..-5, 2 = send both sets */
     int volume;              /* 0..100 */
     int mapping[MAP_SOURCE_COUNT];
     /* Empty means "use the default JAR directory" (/media/tf1/EasyJ2me on Gizlet OS). */
@@ -185,14 +185,10 @@ const char *settings_target_label(int target, bool english);
 
 int settings_selected_mapping(const Settings *settings, int source);
 void settings_set_mapping(Settings *settings, int source, int target);
-/* Maps a J2ME target to the key code sent to the Java host.  With
- * settings->key_compat directions/OK use the Nokia codes -1..-5 (some old
- * Chinese games compare those directly) instead of KEY_NUM2/4/6/8/5. */
+/* Maps a J2ME target to the key code sent to the Java host, according to the
+ * selected phone model: 通用/Nokia -> -1..-5, 标准 -> KEY_NUM2/4/6/8/5,
+ * Siemens -> -59..-62 (soft -1/-4), Motorola -> its own negative codes. */
 int settings_target_keycode(const Settings *settings, int target);
-
-/* In key_compat==2 ("both") mode: the second key code to send for a standard
- * primary code (50->-1, 56->-2, 52->-3, 54->-4, 53->-5); 0 when not applicable. */
-int settings_alt_keycode(const Settings *settings, int primary);
 /* Frames per second cap for the host; 0 means "follow the MIDlet". */
 int settings_frame_cap(int value);
 

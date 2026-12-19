@@ -28,7 +28,7 @@ static void test_settings_defaults_and_roundtrip(void)
     Settings s;
     settings_defaults(&s);
     CHECK(s.mode == DISPLAY_MODE_AUTO, "default display mode is fit");
-    CHECK(s.phone == PHONE_NOKIA, "default phone layout is Nokia");
+    CHECK(s.phone == PHONE_GENERAL, "default phone layout is General (通用)");
     CHECK(settings_selected_mapping(&s, PAD_A) == J2ME_TARGET_SOFTRIGHT, "A sends right softkey by default");
     CHECK(settings_selected_mapping(&s, PAD_B) == J2ME_TARGET_OK, "B sends OK by default");
     CHECK(settings_selected_mapping(&s, PAD_DPAD_UP) == J2ME_TARGET_UP, "D-pad up sends up");
@@ -49,7 +49,6 @@ static void test_settings_defaults_and_roundtrip(void)
     s.sort_mode = PROGRAM_SORT_SIZE_DESC;
     s.frame_rate = FRAME_RATE_30;
     s.phone = PHONE_SIEMENS;
-    s.key_compat = 1;
     s.volume = 65;
     snprintf(s.data_dir, sizeof(s.data_dir), "/home/games");
     snprintf(s.last_jar, sizeof(s.last_jar), "games/bean.jar");
@@ -65,40 +64,48 @@ static void test_settings_defaults_and_roundtrip(void)
     CHECK(loaded.sort_mode == PROGRAM_SORT_SIZE_DESC, "sort roundtrip");
     CHECK(loaded.frame_rate == FRAME_RATE_30, "frame rate roundtrip");
     CHECK(loaded.phone == PHONE_SIEMENS, "phone roundtrip");
-    CHECK(loaded.key_compat == 1, "key compat roundtrip");
     CHECK(loaded.volume == 65, "volume roundtrip");
     CHECK(strcmp(loaded.data_dir, "/home/games") == 0, "data dir roundtrip");
     CHECK(strcmp(loaded.last_jar, "games/bean.jar") == 0, "last jar roundtrip");
     CHECK(settings_selected_mapping(&loaded, PAD_A) == J2ME_TARGET_KEY_5, "mapping roundtrip");
     remove("test_settings.ini");
-    s.key_compat = 0;
     CHECK(settings_frame_cap(FRAME_RATE_AUTO) == 0, "auto has no cap");
     CHECK(settings_frame_cap(FRAME_RATE_15) == 15, "15 fps cap");
-    CHECK(settings_target_keycode(&s, J2ME_TARGET_OK) == 53, "OK maps to J2ME KEY_NUM5 (53)");
-    CHECK(settings_target_keycode(&s, J2ME_TARGET_SOFTLEFT) == -6, "left softkey maps to Nokia SOFT1 (-6)");
+
+    s.phone = PHONE_STANDARD;
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_OK) == 53, "Standard: OK maps to J2ME KEY_NUM5 (53)");
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_SOFTLEFT) == -6, "Standard: left softkey maps to Nokia SOFT1 (-6)");
     CHECK(settings_target_keycode(&s, J2ME_TARGET_POUND) == 35, "pound maps to Canvas KEY_POUND (35)");
     CHECK(settings_target_keycode(&s, J2ME_TARGET_UP) == 50 && settings_target_keycode(&s, J2ME_TARGET_DOWN) == 56 &&
           settings_target_keycode(&s, J2ME_TARGET_LEFT) == 52 && settings_target_keycode(&s, J2ME_TARGET_RIGHT) == 54,
-          "d-pad maps to the J2ME KEY_NUM2/8/4/6 codes so getGameAction works");
+          "Standard: d-pad maps to the J2ME KEY_NUM2/8/4/6 codes");
     CHECK(settings_target_keycode(&s, J2ME_TARGET_STAR) == 42, "star maps to Canvas KEY_STAR (42)");
     CHECK(settings_target_keycode(&s, J2ME_TARGET_NONE) == 0, "unmapped sends nothing");
-    s.key_compat = 1;
+
+    settings_defaults(&s);
+    CHECK(s.phone == PHONE_GENERAL, "default phone model is General (通用)");
     CHECK(settings_target_keycode(&s, J2ME_TARGET_UP) == -1 && settings_target_keycode(&s, J2ME_TARGET_DOWN) == -2 &&
           settings_target_keycode(&s, J2ME_TARGET_LEFT) == -3 && settings_target_keycode(&s, J2ME_TARGET_RIGHT) == -4 &&
           settings_target_keycode(&s, J2ME_TARGET_OK) == -5,
-          "key_compat uses the Nokia -1..-5 codes old games compare directly");
+          "General: directions/OK use the Nokia -1..-5 codes (J2ME Loader style)");
     CHECK(settings_target_keycode(&s, J2ME_TARGET_SOFTLEFT) == -6 && settings_target_keycode(&s, J2ME_TARGET_KEY_5) == '5',
-          "softkeys and digits are unchanged in key_compat");
-    CHECK(settings_alt_keycode(&s, 50) == 0, "key_compat=1 sends no alternate code");
-    s.key_compat = 2;
-    CHECK(settings_target_keycode(&s, J2ME_TARGET_UP) == 50 && settings_target_keycode(&s, J2ME_TARGET_OK) == 53,
-          "both mode sends the standard code as primary");
-    CHECK(settings_alt_keycode(&s, 50) == -1 && settings_alt_keycode(&s, 56) == -2 &&
-          settings_alt_keycode(&s, 52) == -3 && settings_alt_keycode(&s, 54) == -4 &&
-          settings_alt_keycode(&s, 53) == -5, "both mode also sends the matching Nokia code");
-    CHECK(settings_alt_keycode(&s, 49) == 0 && settings_alt_keycode(&s, -6) == 0,
-          "both mode adds no alternate for digits / softkeys");
-    s.key_compat = 0;
+          "General: softkeys and digits unchanged");
+    s.phone = PHONE_NOKIA;
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_UP) == -1 && settings_target_keycode(&s, J2ME_TARGET_OK) == -5,
+          "Nokia model uses the same -1..-5 codes");
+    s.phone = PHONE_SIEMENS;
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_UP) == -59 && settings_target_keycode(&s, J2ME_TARGET_DOWN) == -60 &&
+          settings_target_keycode(&s, J2ME_TARGET_LEFT) == -61 && settings_target_keycode(&s, J2ME_TARGET_RIGHT) == -62,
+          "Siemens model uses -59..-62 directions");
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_SOFTLEFT) == -1 && settings_target_keycode(&s, J2ME_TARGET_SOFTRIGHT) == -4 &&
+          settings_target_keycode(&s, J2ME_TARGET_OK) == -5, "Siemens model soft keys -1/-4, fire -5");
+    s.phone = PHONE_MOTOROLA;
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_UP) == -1 && settings_target_keycode(&s, J2ME_TARGET_DOWN) == -6 &&
+          settings_target_keycode(&s, J2ME_TARGET_LEFT) == -2 && settings_target_keycode(&s, J2ME_TARGET_RIGHT) == -5 &&
+          settings_target_keycode(&s, J2ME_TARGET_OK) == -20 &&
+          settings_target_keycode(&s, J2ME_TARGET_SOFTLEFT) == -21 && settings_target_keycode(&s, J2ME_TARGET_SOFTRIGHT) == -22,
+          "Motorola model uses its own negative key codes");
+    s.phone = PHONE_GENERAL;
 }
 
 static void test_layout_modes(void)
@@ -396,7 +403,7 @@ static void test_gameplay_keys_and_return_home(void)
 {
     Settings s;
     settings_defaults(&s);
-    s.key_compat = 0;   /* this block asserts the standard KEY_NUM codes (new default is Nokia) */
+    s.phone = PHONE_STANDARD;   /* this block asserts the standard KEY_NUM codes (default phone model is General) */
     AppLogic logic;
     logic_init(&logic, &s, 2, true);
     CHECK(logic.screen == APP_SCREEN_RUNNING, "logic starts in the running state");

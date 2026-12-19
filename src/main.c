@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.17"
+#define EASYJ2ME_VERSION "1.5.18"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -1311,8 +1311,6 @@ static void app_send_source(App *app, int source, bool pressed)
         app->source_key[source] = key;
         if (key) {
             bool ksent = host_send_key(key, true);
-            int alt = settings_alt_keycode(app_cur_settings(app), key);
-            if (alt) host_send_key(alt, true);
             app_key_probe_toast(app, key, ksent);
         }
     } else {
@@ -1320,11 +1318,7 @@ static void app_send_source(App *app, int source, bool pressed)
         int key = app->source_key[source];
         app->source_down[source] = false;
         app->source_key[source] = 0;
-        if (key) {
-            host_send_key(key, false);
-            int alt = settings_alt_keycode(app_cur_settings(app), key);
-            if (alt) host_send_key(alt, false);
-        }
+        if (key) host_send_key(key, false);
     }
 }
 
@@ -1385,8 +1379,6 @@ static void app_send_dir_key(App *app, int dir, bool pressed)
     int key = settings_target_keycode(app_cur_settings(app), target);
     if (key && app->host_started) {
         bool ksent = host_send_key(key, pressed);
-        int alt = settings_alt_keycode(app_cur_settings(app), key);
-        if (alt) host_send_key(alt, pressed);
         if (pressed) app_key_probe_toast(app, key, ksent);
     }
 }
@@ -1636,8 +1628,6 @@ static void app_execute_effects(App *app, LogicEffects *effects)
             case LOGIC_EFFECT_J2ME_EVENT:
                 if (app->host_started) {
                     bool ksent = host_send_key(effect->value, effect->pressed != 0);
-                    int alt = settings_alt_keycode(app_cur_settings(app), effect->value);
-                    if (alt) host_send_key(alt, effect->pressed != 0);
                     if (effect->pressed) app_key_probe_toast(app, effect->value, ksent);
                 }
                 break;

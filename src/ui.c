@@ -1086,35 +1086,30 @@ static void render_overlay_phone(J2meUi *ui, const UiScene *scene)
     ui_text(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted,
             text_zh_or_en(en, "选择模拟的手机键位与声音", "Choose the emulated phone layout and sound"));
 
-    float rx = x + 20.0f, rw = w - 40.0f, rows_y = y + 92.0f, row_h = 68.0f, gap = 4.0f;
-    for (int i = 0; i < 4; ++i) {
+    float rx = x + 20.0f, rw = w - 40.0f, rows_y = y + 92.0f, row_h = 86.0f, gap = 6.0f;
+    for (int i = 0; i < 3; ++i) {
         float ry = rows_y + i * (row_h + gap);
         bool selected = logic->phone_focus == i;
         SDL_Color bg = selected ? color_rgba(47, 43, 40, 250) : color_rgba(18, 33, 53, 235);
         SDL_Color border = selected ? color_rgba(255, 184, 77, 190) : color_rgba(44, 67, 97, 220);
         ui_round_outline(ui, rx, ry, rw, row_h, 12.0f, border, bg);
         if (selected) ui_round_rect(ui, rx, ry + 13.0f, 4.0f, row_h - 26.0f, 2.0f, PAL.accent);
-        static const char *labels_en[] = { "Phone model", "Volume", "Frame rate", "Key compat" };
-        static const char *labels_zh[] = { "手机机型", "音量", "帧率", "按键兼容" };
+        static const char *labels_en[] = { "Phone model", "Volume", "Frame rate" };
+        static const char *labels_zh[] = { "手机机型", "音量", "帧率" };
         static const char *subs_en[] = { "Which key codes MIDlets receive",
                                          "Master volume for WAV, MIDI and tones",
-                                         "Caps how fast frames are presented",
-                                         "Nokia -1..-5 codes for old games that ignore KEY_NUM2/4/6/8/5" };
+                                         "Caps how fast frames are presented" };
         static const char *subs_zh[] = { "决定游戏收到的按键代码（按机型选择）",
                                          "WAV、MIDI 与提示音的总音量",
-                                         "限制画面的刷新速度",
-                                         "老游戏只认 Nokia 的 -1～-5 键码时选它；两者都发=标准码和 Nokia 码一起发" };
+                                         "限制画面的刷新速度" };
         char value[64];
         if (i == 0) snprintf(value, sizeof(value), "%s", settings_phone_label(settings->phone, en));
         else if (i == 1) snprintf(value, sizeof(value), "%d%%", settings->volume);
-        else if (i == 2) snprintf(value, sizeof(value), "%s", settings_frame_rate_label(settings->frame_rate, en));
-        else if (settings->key_compat == 1) snprintf(value, sizeof(value), "%s", "Nokia -1..-5");
-        else if (settings->key_compat == 2) snprintf(value, sizeof(value), "%s", en ? "Both" : "两者都发");
-        else snprintf(value, sizeof(value), "%s", en ? "KEY_NUM" : "标准 KEY_NUM");
+        else snprintf(value, sizeof(value), "%s", settings_frame_rate_label(settings->frame_rate, en));
         float vw = ui_text_width(ui, FONT_BODY, value);
         float group_x = rx + rw - 16.0f - (vw + 46.0f);
         ui_text_bold(ui, rx + 16.0f, ry + 4.0f, FONT_BODY, PAL.text, en ? labels_en[i] : labels_zh[i]);
-        ui_text_ellipsis(ui, rx + 16.0f, ry + 31.0f, FONT_CAPTION, selected ? PAL.muted : PAL.faint,
+        ui_text_ellipsis(ui, rx + 16.0f, ry + 36.0f, FONT_CAPTION, selected ? PAL.muted : PAL.faint,
                          en ? subs_en[i] : subs_zh[i], group_x - rx - 24.0f);
         ui_text(ui, group_x, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, "<");
         ui_text(ui, group_x + 20.0f, ry + 14.0f, FONT_BODY, selected ? PAL.accent_soft : PAL.muted, value);

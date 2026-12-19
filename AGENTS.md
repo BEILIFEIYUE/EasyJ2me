@@ -264,3 +264,11 @@ first release; do not promote to stable without the player's approval.  Never co
   Verified in preview with default: 剑齿虎 up (键码 -1) still switches 开始游戏→退出游戏, darts OK (键码 -5)
   still leaves SOUND→main menu.  key_compat 0 (KEY_NUM) / 2 (both) remain available in 机型与声音.
   tests: the running-logic block pins s.key_compat=0 because it asserts the KEY_NUM codes.
+
+- v1.5.18: removed Settings.key_compat / settings_alt_keycode / the '按键兼容' 4th phone row and all
+  dual-send code.  Key codes now follow the existing 手机机型 (Settings.phone) setting:
+  新 PHONE_GENERAL=4 '通用' (default) -> Nokia -1..-5; PHONE_NOKIA -> same -1..-5; PHONE_STANDARD -> KEY_NUM
+  50/56/52/54/53; PHONE_SIEMENS -> dirs -59/-60/-61/-62, soft -1/-4, fire -5; PHONE_MOTOROLA -> up -1,
+  down -6, left -2, right -5, fire -20, soft -21/-22 (J2ME Loader layouts).  mapping_version<5 migrates
+  phone=PHONE_GENERAL; save writes mapping_version=5.  phone overlay back to 3 rows (86px).  Tests assert
+  each phone model's codes.  Preview: phone capture shows 手机机型=通用; 剑齿虎 up -> 键码 -1 works.
