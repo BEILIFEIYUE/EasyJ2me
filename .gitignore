@@ -22,3 +22,7 @@ publish.json
 
 # Downloaded runtimes and staged app trees
 assets/base/
+
+# Python bytecode
+__pycache__/
+*.pyc
