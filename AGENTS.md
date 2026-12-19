@@ -19,7 +19,7 @@
   host applies newest-press priority for opposite directions and re-presses an older held key when
   the newer one is released (`logic.c::recompute_program_targets`).
 - **No bundled commercial content.** Only the original demo `runtime/demo/BeanSaga.jar` ships in
-  `runtime/demo/`; user `.jar` files are read from the J2ME directory (default `/home/j2me`) and are
+  `runtime/demo/`; user `.jar` files are read from the J2ME directory (default `/home/EasyJ2me`) and are
   never auto-deleted.  Deleting a game only removes the file the player confirmed.
 - **Display settings** (position, mode, orientation, frame rate) follow EasyMrp: AUTO = fit,
   integer 2x–6x clamp to the largest fitting scale, output never overflows the screen.  The logical
@@ -57,7 +57,7 @@ with the working directory set to `<save_dir>/session` and stdout on a pipe.  Th
 `GIZLET_TOOLSET_*`, `PATH` and `<app_dir>/runtime/jre` are only fallbacks, so the app never depends
 on a system JVM.
 On the device the host jars ship inside the `.gzl` (`runtime/bin`), while the game library
-lives in the writable save directory: `/home/j2me` if it exists and is writable, else
+default lives at `/home/EasyJ2me` (created when missing and used if writable), else
 `<save_dir>/j2me`.  `apps/j2me/BeanSaga.jar` ships in the package as the default library seed.
 
 - `start.txt` (written by `host_write_start_file`):
@@ -86,8 +86,13 @@ lives in the writable save directory: `/home/j2me` if it exists and is writable,
   (`runtime/easyj2me-host.jar`, `runtime/j2me-cli.jar`) and `runtime/jre.tar.gz` (OpenJDK 8 from
   `.tools/jre8-aarch64/*`, override with `EASYJ2ME_JRE8`), and writes
   `dist/dev.easyj2me-<version>-aarch64-unknown-linux-gnu-lite.gzl` (~33 MiB).
-- Icon: `scripts/icon_design.py` (EasyMrp-style layout: J2ME phone glyph + "EasyJ2me" wordmark,
-  rounded tile in the J2ME Loader launcher colour #525AA0); `scripts/make_art.py` reuses it.
+- Icon: `scripts/icon_design.py` — Java coffee-cup glyph (orange steam, light-blue cup/saucer, no
+  "Java" word, no phone) over an orange "EasyJ2me" wordmark on the full-bleed J2ME Loader purple
+  tile #525AA0; `scripts/make_art.py` and the in-app `draw_logo()` reuse the same design.
+- UI type: `logic.h` defines `FONT_CAPTION=24`, `FONT_BODY=26`, `FONT_TITLE=34`,
+  `FONT_HEADER=40`; `ui_text`/`ui_text_width` enforce the 24 px floor at 640x480 and the layouts
+  are sized for it (library rows 60 px, two-line hint footer, full-height 608 px overlays).
+  After adding UI strings run `scripts/subset_font.py` so the bundled font has the glyphs.
 - `scripts/trim_jre.py` trims the bundled JRE (no fonts, splash/management/JFR/Nashorn, no
   AWT/sound native libs; full `rt.jar` and HotSpot kept): 106.3 -> 93.0 MiB unpacked, 40.2 -> 32.7 MiB
   compressed.  If a game needs something removed, package with `EASYJ2ME_FULL_JRE=1`.

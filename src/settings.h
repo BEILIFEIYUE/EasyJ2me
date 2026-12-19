@@ -128,7 +128,7 @@ typedef struct Settings {
     int phone;
     int volume;              /* 0..100 */
     int mapping[MAP_SOURCE_COUNT];
-    /* Empty means "use the default JAR directory" (/home/j2me on Gizlet OS). */
+    /* Empty means "use the default JAR directory" (/home/EasyJ2me on Gizlet OS). */
     char data_dir[SETTINGS_DIR_MAX];
     /* Relative path of the last started JAR, used to preselect the library. */
     char last_jar[SETTINGS_LAST_JAR_MAX];

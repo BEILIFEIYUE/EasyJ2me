@@ -5,8 +5,20 @@ A button-first **J2ME (MIDP 2.0 / CLDC)** game player for Gizlet OS handhelds, b
 the same interaction model, layout language and menus as EasyMrp.
 
 EasyJ2me plays the player's own `.jar` MIDlets — the classic 2000s feature-phone games — from the
-J2ME folder (default `/home/j2me` on Gizlet OS, `home/j2me` beside the binary on a workstation) or
-from any folder chosen in **SELECT → J2ME 目录**.
+J2ME folder (default `/home/EasyJ2me` on Gizlet OS, created if missing; a workstation preview uses
+`j2me/` inside its save directory) or from any folder chosen in **SELECT → J2ME 目录**.
+
+## UI on 640x480
+
+The interface is designed at 640x480 with a **24 px minimum text size** (`FONT_CAPTION`; body 26,
+titles 34, header 40) and every layout has been rebuilt around that type scale: the library shows
+four 60 px rows with a two-line hint footer, and the overlays use full-height 608 px panels.
+Larger displays scale every design unit proportionally (`ui->scale`), so text stays sharp at
+1024x768 and above.
+
+The icon is `scripts/icon_design.py`: the Java coffee-cup glyph (orange steam, light-blue cup and
+saucer; no "Java" word, no phone) above an orange **EasyJ2me** wordmark on the J2ME Loader purple
+tile (`#525AA0`). The in-app header mark is drawn with the same shape (`draw_logo` in `ui.c`).
 
 ## What is in the box
 

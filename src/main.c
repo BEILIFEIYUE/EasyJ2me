@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.0.0"
+#define EASYJ2ME_VERSION "1.2.0"
 #define MAX_PATH_LEN 1024
 #define FAVORITES_MAX 16384
 /* 8-way pad synthesis: the D-pad and the left stick are merged into one
@@ -590,24 +590,20 @@ static void app_initialize_paths(App *app, const char *save_dir_arg)
     join_path(app->settings_path, sizeof(app->settings_path), app->save_dir, "settings.ini");
 
     /* J2ME games are read from a writable folder the player controls:
-     * EASYJ2ME_DATA_DIR, a -d/--data-dir argument, or <save_dir>/j2me (so the
-     * same tree works for the handheld, the desktop preview and tests). */
+     * EASYJ2ME_DATA_DIR, a -d/--data-dir argument, or the default directory.
+     * On Gizlet OS the default is /home/EasyJ2me (created when missing); when
+     * that is not writable (desktop preview, restricted profile) it falls back
+     * to <save_dir>/j2me so the same tree keeps working everywhere. */
     bool device = getenv("GIZLET_APP_DIR") != NULL;
     if (device) {
-        /**
-         * The Gizlet runner mounts the package read-only, so the default game
-         * folder lives in the profile's writable save directory.  A card that
-         * already has /home/j2me is offered first when it is writable.
-         */
-        if (directory_exists("/home/j2me")) {
-            char probe[MAX_PATH_LEN];
-            join_path(probe, sizeof(probe), "/home/j2me", ".easyj2me-probe");
-            FILE *f = fopen(probe, "wb");
-            if (f) {
-                fclose(f);
-                remove(probe);
-                snprintf(app->default_data_root, sizeof(app->default_data_root), "%s", "/home/j2me");
-            }
+        char probe[MAX_PATH_LEN];
+        ensure_dir("/home/EasyJ2me");
+        join_path(probe, sizeof(probe), "/home/EasyJ2me", ".easyj2me-probe");
+        FILE *f = fopen(probe, "wb");
+        if (f) {
+            fclose(f);
+            remove(probe);
+            snprintf(app->default_data_root, sizeof(app->default_data_root), "%s", "/home/EasyJ2me");
         }
         if (!app->default_data_root[0]) {
             join_path(app->default_data_root, sizeof(app->default_data_root), app->save_dir, "j2me");
@@ -1615,6 +1611,16 @@ static void prepare_capture_scenario(App *app)
             app->logic.overlay = OVERLAY_CONFIRM_HOME;
             host_clear_all(app);
         }
+    } else if (strcmp(scenario, "programmenu") == 0) {
+        app->logic.overlay = OVERLAY_PROGRAM_MENU;
+        app->logic.program_menu_focus = 0;
+    } else if (strcmp(scenario, "sort") == 0) {
+        app->logic.overlay = OVERLAY_PROGRAM_SORT;
+        app->logic.program_sort_focus = 0;
+    } else if (strcmp(scenario, "delete") == 0) {
+        app->logic.overlay = OVERLAY_CONFIRM_DELETE_PROGRAM;
+    } else if (strcmp(scenario, "exitconfirm") == 0) {
+        app->logic.overlay = OVERLAY_CONFIRM_EXIT_APP;
     } else if (strcmp(scenario, "game") == 0) {
         if (app->programs.count > 0) {
             app->logic.program_focus = 0;

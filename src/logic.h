@@ -58,6 +58,21 @@ enum { ROOT_DISPLAY = 0, ROOT_MAPPING = 1, ROOT_PHONE = 2, ROOT_DIRECTORY = 3, R
 
 /* A pure state machine.  SDL input, rendering, the JAR scanner and the Java
  * host are all outside this file, so every menu rule can be unit-tested. */
+/* UI scale (EasyMrp logic): 1.0 equals the 640x480 design canvas; larger
+ * screens multiply every design unit by this factor.  All logical sizes below
+ * are design units at 1.0, so the same UI grows proportionally. */
+#ifndef EASY_UI_SCALE
+#define EASY_UI_SCALE 1.0f
+#endif
+
+/* Minimum readable font: never below 24 px on a 640x480 handheld (at 1.0). */
+#define FONT_CAPTION 24
+#define FONT_BODY 26
+#define FONT_BUTTON 26
+#define FONT_TITLE 34
+#define FONT_HEADER 40
+#define FONT_HERO 56
+
 typedef struct AppLogic {
     Settings *settings;
     int screen;                 /* AppScreen */

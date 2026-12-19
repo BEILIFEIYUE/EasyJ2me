@@ -521,6 +521,9 @@ static TextTexture *text_get(J2meUi *ui, const char *text, int pixel_size, SDL_C
 
 static float ui_text(J2meUi *ui, float x, float y, float size, SDL_Color color, const char *text)
 {
+    /* The layout is authored at 640x480; the renderer multiplies by ui->scale.
+     * Sizes below 24 px at scale 1.0 are raised to the 24 px readability floor. */
+    if (size < FONT_CAPTION) size = FONT_CAPTION;
     if (!text || !*text) return 0.0f;
     int px = (int)lroundf(size * ui->scale);
     TextTexture *entry = text_get(ui, text, px, color);
@@ -533,6 +536,7 @@ static float ui_text(J2meUi *ui, float x, float y, float size, SDL_Color color, 
 static float ui_text_width(J2meUi *ui, float size, const char *text)
 {
     if (!text || !*text || !g_font.ready) return 0.0f;
+    if (size < FONT_CAPTION) size = FONT_CAPTION;
     int px = (int)lroundf(size * ui->scale);
     return (text_advance(px, text) + 5.0f) / ui->scale;
 }
@@ -686,29 +690,33 @@ static void render_background(J2meUi *ui)
     }
 }
 
-/* The EasyJ2me mark: a rounded amber tile with a dark J2ME phone and a mint
- * play badge, drawn as vectors so it never depends on an external bitmap. */
+/* The EasyJ2me mark: the J2ME Loader purple tile with the Java coffee-cup
+ * glyph (steam, cup, handle, saucer), drawn as vectors so it never depends on
+ * an external bitmap.  No phone shape and no "Java" word inside the glyph. */
 static void draw_logo(J2meUi *ui, float x, float y, float size)
 {
     float s = size;
-    ui_round_rect(ui, x, y, s, s, s * 0.21f, color_rgba(245, 158, 57, 255));
-    ui_round_rect(ui, x + s * 0.04f, y + s * 0.04f, s * 0.92f, s * 0.40f, s * 0.17f, color_rgba(255, 196, 110, 120));
-    float px = x + s * 0.30f, py = y + s * 0.14f, pw = s * 0.40f, ph = s * 0.66f;
-    ui_round_rect(ui, px, py, pw, ph, s * 0.08f, color_rgba(18, 37, 61, 255));
-    ui_rect(ui, px + pw * 0.16f, py + ph * 0.12f, pw * 0.68f, ph * 0.32f, color_rgba(255, 224, 153, 255));
-    ui_text_center(ui, px + pw * 0.5f, py + ph * 0.13f, s * 0.165f, color_rgba(18, 37, 61, 255), "J2ME");
-    for (int row = 0; row < 2; ++row) {
-        for (int col = 0; col < 3; ++col) {
-            ui_circle(ui, px + pw * (0.27f + 0.23f * col), py + ph * (0.65f + 0.17f * row), s * 0.035f,
-                      color_rgba(255, 224, 153, 255));
-        }
-    }
-    ui_circle(ui, x + s * 0.78f, y + s * 0.76f, s * 0.115f, color_rgba(83, 216, 179, 255));
-    ui_text_center(ui, x + s * 0.775f, y + s * 0.695f, s * 0.16f, color_rgba(10, 19, 33, 255), ">");
+    SDL_Color tile = color_rgba(0x52, 0x5A, 0xA0, 255);
+    SDL_Color cup = color_rgba(0xE9, 0xEF, 0xFA, 255);
+    SDL_Color steam = color_rgba(0xF3, 0x92, 0x1E, 255);
+    ui_round_rect(ui, x, y, s, s, s * 0.22f, tile);
+    /* steam: two wisps above the cup */
+    ui_round_rect(ui, x + s * 0.40f, y + s * 0.09f, s * 0.085f, s * 0.22f, s * 0.042f, steam);
+    ui_round_rect(ui, x + s * 0.56f, y + s * 0.14f, s * 0.07f, s * 0.17f, s * 0.035f, steam);
+    /* handle ring (behind the body) */
+    ui_round_rect(ui, x + s * 0.69f, y + s * 0.44f, s * 0.18f, s * 0.19f, s * 0.09f, cup);
+    ui_round_rect(ui, x + s * 0.735f, y + s * 0.48f, s * 0.095f, s * 0.11f, s * 0.05f, tile);
+    /* cup body: a U shape (outer body minus the inner opening) */
+    ui_round_rect(ui, x + s * 0.24f, y + s * 0.39f, s * 0.50f, s * 0.33f, s * 0.15f, cup);
+    ui_round_rect(ui, x + s * 0.30f, y + s * 0.36f, s * 0.38f, s * 0.25f, s * 0.10f, tile);
+    /* rim and saucer */
+    ui_round_rect(ui, x + s * 0.16f, y + s * 0.38f, s * 0.66f, s * 0.075f, s * 0.037f, cup);
+    ui_round_rect(ui, x + s * 0.13f, y + s * 0.745f, s * 0.74f, s * 0.07f, s * 0.035f, cup);
 }
 
 static void draw_keycap(J2meUi *ui, float x, float y, const char *key, float size, bool strong)
 {
+    if (size < FONT_CAPTION) size = FONT_CAPTION;
     SDL_Color bg = strong ? PAL.accent : color_rgba(32, 50, 76, 255);
     SDL_Color fg = strong ? PAL.dark : color_rgba(255, 223, 170, 255);
     float tw = ui_text_width(ui, size, key);
@@ -736,6 +744,7 @@ static float hints_width(J2meUi *ui, const Hint *hints, int count, float size)
 
 static void draw_hints(J2meUi *ui, float x, float y, const Hint *hints, int count, float size)
 {
+    if (size < FONT_CAPTION) size = FONT_CAPTION;
     for (int i = 0; i < count; ++i) {
         float tw = ui_text_width(ui, size, hints[i].key);
         ui_round_rect(ui, x, y, tw + 14.0f, size + 8.0f, 5.0f, color_rgba(35, 54, 82, 255));
@@ -757,17 +766,18 @@ static void draw_header(J2meUi *ui, const UiScene *scene)
     bool en = ui->english;
     float left = content_left(ui);
     float right = content_right(ui);
-    draw_logo(ui, left, 25.0f, 40.0f);
-    ui_text_bold(ui, left + 52.0f, 21.0f, 29.0f, PAL.text, "EasyJ2me");
-    ui_text(ui, left + 53.0f, 57.0f, 12.5f, PAL.muted,
+    float logo = 50.0f;
+    draw_logo(ui, left, 8.0f, logo);
+    ui_text_bold(ui, left + logo + 10.0f, 0.0f, FONT_HEADER, PAL.text, "EasyJ2me");
+    ui_text(ui, left + logo + 11.0f, 43.0f, FONT_CAPTION, PAL.muted,
             text_zh_or_en(en, "掌机 J2ME 游戏库", "Handheld J2ME"));
     char badge[40];
     snprintf(badge, sizeof(badge), "v%s", scene->version ? scene->version : "1.0.0");
-    float bw = ui_text_width(ui, 11.5f, badge) + 22.0f;
-    ui_round_outline(ui, right - bw, 30.0f, bw, 25.0f, 12.0f, color_rgba(66, 88, 120, 255),
+    float bw = ui_text_width(ui, FONT_CAPTION, badge) + 22.0f;
+    ui_round_outline(ui, right - bw, 18.0f, bw, 36.0f, 18.0f, color_rgba(66, 88, 120, 255),
                      color_rgba(20, 35, 55, 235));
-    ui_text_center(ui, right - bw * 0.5f, 35.2f, 11.5f, PAL.accent_soft, badge);
-    ui_rect(ui, left, 87.0f, right - left, 1.0f, color_rgba(66, 93, 128, 80));
+    ui_text_center(ui, right - bw * 0.5f, 22.0f, FONT_CAPTION, PAL.accent_soft, badge);
+    ui_rect(ui, left, 82.0f, right - left, 1.0f, color_rgba(66, 93, 128, 80));
 }
 
 static void draw_cartridge(J2meUi *ui, float cx, float y, float scale, bool english)
@@ -780,7 +790,6 @@ static void draw_cartridge(J2meUi *ui, float cx, float y, float scale, bool engl
                   (9.0f * scale), color_rgba(29, 51, 82, 255));
     ui_round_rect(ui, x + 9.0f * scale, y + 22.0f * scale, w - 18.0f * scale, 31.0f * scale,
                   4.0f * scale, color_rgba(255, 184, 77, 255));
-    ui_text_center(ui, cx, y + 27.0f * scale, 14.0f * scale, PAL.dark, "J2ME");
     ui_round_rect(ui, x + 19.0f * scale, y + 64.0f * scale, w - 38.0f * scale, 4.0f * scale,
                   2.0f * scale, color_rgba(111, 148, 191, 255));
     ui_round_rect(ui, x + 24.0f * scale, y + 74.0f * scale, 8.0f * scale, 4.0f * scale,
@@ -823,36 +832,36 @@ static void render_library(J2meUi *ui, const UiScene *scene)
     draw_header(ui, scene);
 
     float left = content_left(ui), right = content_right(ui);
-    float footer_y = ui->vh - 46.0f;
-    float list_y = 141.0f;
-    float list_bottom = footer_y - 13.0f;
     float cw = right - left;
+    float footer_y = ui->vh - 82.0f;
+    float list_y = 132.0f;
+    float list_bottom = footer_y - 8.0f;
 
-    ui_text_bold(ui, left, 103.0f, 20.0f, PAL.text,
+    ui_text_bold(ui, left, 88.0f, FONT_TITLE, PAL.text,
                  text_zh_or_en(en, "我的 J2ME 游戏", "My games"));
     char count_text[80];
     int total = programs ? programs->count : 0;
     snprintf(count_text, sizeof(count_text), en ? "%d games" : "共 %d 个", total);
-    ui_text_right(ui, right, 107.0f, 12.5f, PAL.muted, count_text);
+    ui_text_right(ui, right, 95.0f, FONT_CAPTION, PAL.muted, count_text);
 
     if (total == 0) {
         ui_round_outline(ui, left, list_y, cw, list_bottom - list_y, 18.0f,
                          color_rgba(48, 72, 103, 255), color_rgba(12, 24, 41, 225));
         float cx = ui->vw * 0.5f;
-        draw_cartridge(ui, cx, list_y + 22.0f, 0.95f, en);
-        ui_text_bold_center(ui, cx, list_y + 122.0f, 19.5f, PAL.text,
+        draw_cartridge(ui, cx, list_y + 14.0f, 0.85f, en);
+        ui_text_bold_center(ui, cx, list_y + 102.0f, FONT_TITLE, PAL.text,
                             text_zh_or_en(en, "还没有可运行的 Java 游戏", "No J2ME games yet"));
         char guide[EASYJ2ME_MAX_PATH + 240];
         snprintf(guide, sizeof(guide), en
                  ? "Copy .jar files into %s, then come back here to run them."
                  : "将 .jar 文件放入 %s，然后返回这里即可运行。", scene->data_root ? scene->data_root : "");
-        ui_wrapped(ui, 0.0f, list_y + 158.0f, cw - 100.0f, 13.0f, PAL.muted, guide, 21.0f, true, cx);
+        ui_wrapped(ui, 0.0f, list_y + 148.0f, cw - 44.0f, FONT_CAPTION, PAL.muted, guide, 31.0f, true, cx);
         const char *tip = text_zh_or_en(en,
             "支持子文件夹 · 内置 Java 运行时 · X 刷新 · Y 菜单",
             "Subfolders · built-in runtime · X refresh · Y menu");
-        ui_text_center(ui, cx, list_y + 228.0f, 11.0f, PAL.faint, tip);
+        ui_text_center(ui, cx, list_y + 224.0f, FONT_CAPTION, PAL.faint, tip);
     } else {
-        float gap = 8.0f, row_h = 62.0f;
+        float gap = 4.0f, row_h = 60.0f;
         int visible = (int)floorf((list_bottom - list_y + gap) / (row_h + gap));
         if (visible < 1) visible = 1;
         if (visible > total) visible = total;
@@ -870,15 +879,14 @@ static void render_library(J2meUi *ui, const UiScene *scene)
             SDL_Color border = selected ? color_rgba(255, 184, 77, 205) : color_rgba(46, 69, 99, 220);
             ui_round_outline(ui, left, y, cw, row_h, 13.0f, border, bg);
             if (selected) ui_round_rect(ui, left + 1.0f, y + 12.0f, 4.0f, row_h - 24.0f, 2.0f, PAL.accent);
-            /* Phone icon tile (same square rhythm as EasyMrp's MRP tile). */
-            ui_round_rect(ui, left + 16.0f, y + 15.0f, 40.0f, 32.0f, 10.0f,
+            /* J2ME tile: no text (fonts stay >= 24 px), a screen and keypad dots. */
+            ui_round_rect(ui, left + 13.0f, y + 10.0f, 40.0f, 40.0f, 10.0f,
                           selected ? color_rgba(255, 184, 77, 255) : color_rgba(37, 61, 93, 255));
-            ui_rect(ui, left + 24.0f, y + 21.0f, 24.0f, 12.0f, selected ? color_rgba(18, 37, 61, 255) : color_rgba(255, 224, 153, 255));
-            ui_text_center(ui, left + 36.0f, y + 21.2f, 7.5f,
-                           selected ? color_rgba(255, 224, 153, 255) : color_rgba(18, 37, 61, 255), "J2ME");
-            ui_circle(ui, left + 30.0f, y + 40.0f, 1.9f, selected ? color_rgba(18, 37, 61, 255) : color_rgba(111, 148, 191, 255));
-            ui_circle(ui, left + 36.0f, y + 40.0f, 1.9f, selected ? color_rgba(18, 37, 61, 255) : color_rgba(111, 148, 191, 255));
-            ui_circle(ui, left + 42.0f, y + 40.0f, 1.9f, selected ? color_rgba(18, 37, 61, 255) : color_rgba(111, 148, 191, 255));
+            ui_round_rect(ui, left + 20.0f, y + 15.0f, 26.0f, 13.0f, 3.0f,
+                          selected ? color_rgba(18, 37, 61, 255) : color_rgba(255, 224, 153, 255));
+            for (int dot = 0; dot < 3; ++dot)
+                ui_circle(ui, left + 25.0f + dot * 8.0f, y + 37.0f, 2.2f,
+                          selected ? color_rgba(18, 37, 61, 255) : color_rgba(111, 148, 191, 255));
             char shown_name[320];
             if (program_is_favorite(scene->favorites, p)) {
                 snprintf(shown_name, sizeof(shown_name), "%s  %s",
@@ -886,40 +894,37 @@ static void render_library(J2meUi *ui, const UiScene *scene)
             } else {
                 snprintf(shown_name, sizeof(shown_name), "%s", p->name);
             }
-            ui_text_ellipsis(ui, left + 70.0f, y + 10.0f, 18.0f, PAL.text, shown_name, cw - 170.0f);
+            ui_text_ellipsis(ui, left + 62.0f, y + 2.0f, FONT_BODY, PAL.text, shown_name, cw - 172.0f);
             char meta[512], size_text[48];
             format_size(p->size, size_text, sizeof(size_text));
             if (p->folder[0]) snprintf(meta, sizeof(meta), "%s  ·  %s", p->folder, size_text);
             else snprintf(meta, sizeof(meta), "%s  ·  %s",
                           text_zh_or_en(en, "J2ME 游戏目录", "J2ME games"), size_text);
-            ui_text_ellipsis(ui, left + 70.0f, y + 36.0f, 11.5f, PAL.muted, meta, cw - 160.0f);
+            ui_text_ellipsis(ui, left + 62.0f, y + 30.0f, FONT_CAPTION, PAL.muted, meta, cw - 180.0f);
             if (selected) {
-                draw_keycap(ui, left + cw - 76.0f, y + 17.0f, "A", 11.5f, true);
-                ui_text(ui, left + cw - 52.0f, y + 20.0f, 12.0f, PAL.accent_soft,
-                        text_zh_or_en(en, "运行", "Run"));
+                const char *run = text_zh_or_en(en, "运行", "Run");
+                float run_w = ui_text_width(ui, FONT_CAPTION, run);
+                float key_w = ui_text_width(ui, FONT_CAPTION, "A") + 14.0f;
+                draw_keycap(ui, right - 14.0f - run_w - 8.0f - key_w, y + 13.0f, "A", FONT_CAPTION, true);
+                ui_text(ui, right - 14.0f - run_w, y + 16.0f, FONT_CAPTION, PAL.accent_soft, run);
             }
-        }
-        float footer_list_y = list_y + visible * (row_h + gap) - gap + 7.0f;
-        if (total > visible) {
-            char range[80];
-            snprintf(range, sizeof(range), en ? "Showing %d-%d of %d" : "显示第 %d–%d 个，共 %d 个",
-                     first + 1, first + visible, total);
-            ui_text_right(ui, right, footer_list_y, 10.5f, PAL.faint, range);
         }
     }
 
-    ui_rect(ui, left, footer_y, right - left, 1.0f, color_rgba(66, 93, 128, 80));
-    Hint hints[] = {
+    ui_rect(ui, left, footer_y, cw, 1.0f, color_rgba(66, 93, 128, 80));
+    Hint hints1[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
         { "A", text_zh_or_en(en, "运行", "Run") },
         { "X", text_zh_or_en(en, "刷新", "Refresh") },
         { "Y", text_zh_or_en(en, "游戏菜单", "Game menu") },
+    };
+    draw_hints(ui, left, footer_y + 6.0f, hints1, 4, FONT_CAPTION);
+    Hint hints2[] = {
         { "SELECT", text_zh_or_en(en, "菜单", "Menu") },
     };
-    draw_hints(ui, left, footer_y + 12.0f, hints, 5, 10.0f);
+    draw_hints(ui, left, footer_y + 42.0f, hints2, 1, FONT_CAPTION);
     if (total > 0) {
-        ui_text_right(ui, right, footer_y + 15.0f, 10.5f, PAL.faint,
-                      text_zh_or_en(en, "J2ME · MIDP 2.0", "J2ME · MIDP 2.0"));
+        ui_text_right(ui, right, footer_y + 47.0f, FONT_CAPTION, PAL.faint, "J2ME · MIDP 2.0");
     }
 }
 
@@ -936,66 +941,69 @@ static void overlay_panel(J2meUi *ui, float x, float y, float w, float h, float 
 
 static void overlay_tag(J2meUi *ui, float x, float y, const char *text)
 {
-    float w = ui_text_width(ui, 9.0f, text) + 18.0f;
-    ui_round_rect(ui, x, y, w, 20.0f, 6.0f, color_rgba(255, 184, 77, 24));
-    ui_text(ui, x + 9.0f, y + 4.5f, 9.0f, PAL.accent_soft, text);
+    float w = ui_text_width(ui, FONT_CAPTION, text) + 20.0f;
+    ui_round_rect(ui, x, y, w, 34.0f, 8.0f, color_rgba(255, 184, 77, 24));
+    ui_text(ui, x + 10.0f, y + 3.0f, FONT_CAPTION, PAL.accent_soft, text);
+}
+
+static void overlay_tag_right(J2meUi *ui, float right_x, float y, const char *text)
+{
+    overlay_tag(ui, right_x - ui_text_width(ui, FONT_CAPTION, text) - 20.0f, y, text);
 }
 
 static void render_overlay_root(J2meUi *ui, const UiScene *scene)
 {
     bool en = ui->english;
     const AppLogic *logic = scene->logic;
-    float w = fminf(430.0f, ui->vw - 40.0f);
-    float h = fminf(452.0f, ui->vh - 14.0f);
+    float w = fminf(608.0f, ui->vw - 24.0f);
+    float h = fminf(464.0f, ui->vh - 16.0f);
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 20.0f);
-    ui_round_rect(ui, x + 26.0f, y + 22.0f, 34.0f, 4.0f, 2.0f, PAL.accent);
-    ui_text_bold(ui, x + 26.0f, y + 36.0f, 26.0f, PAL.text,
+    ui_round_rect(ui, x + 24.0f, y + 18.0f, 34.0f, 4.0f, 2.0f, PAL.accent);
+    ui_text_bold(ui, x + 24.0f, y + 28.0f, FONT_TITLE, PAL.text,
                  text_zh_or_en(en, "程序菜单", "Program menu"));
-    ui_text_right(ui, x + w - 26.0f, y + 43.0f, 9.5f, PAL.faint, "MENU");
-    ui_text(ui, x + 27.0f, y + 76.0f, 12.0f, PAL.muted,
-            text_zh_or_en(en, "显示、按键、机型、目录与退出",
-                          "Display, key mapping, phone model and J2ME directory"));
+    ui_text_right(ui, x + w - 24.0f, y + 36.0f, FONT_CAPTION, PAL.faint, "MENU");
 
     const char *labels_en[] = { "Display settings", "Key mapping", "Phone & sound", "J2ME directory", "About", "Exit" };
     const char *labels_zh[] = { "显示设置", "按键映射", "机型与声音", "J2ME 目录", "关于", "退出" };
-    const char *subs_en[] = { "Position · scaling · orientation · frame rate", "What each pad input sends to the game",
+    const char *subs_en[] = { "Position, scaling, orientation, frame rate", "What each pad input sends to the game",
                               "Phone key layout, volume and frame rate", "Choose where .jar games live",
                               "Version, runtime and credits", "Leave the running game" };
     const char *subs_zh[] = { "位置 · 缩放方式 · 旋转方向 · 帧率", "设置实体按键发送给游戏的按键",
                               "手机键位、音量与帧率", "自定义 J2ME 游戏所在目录", "版本、运行时与致谢", "停止当前游戏或退出模拟器" };
     const char *nums[] = { "01", "02", "03", "04", "05", "06" };
-    float rows_y = y + 104.0f, row_h = 46.0f, gap = 6.0f;
+    float rows_y = y + 80.0f, row_h = 48.0f, gap = 4.0f;
     for (int i = 0; i < LOGIC_ROOT_ITEMS; ++i) {
         float ry = rows_y + i * (row_h + gap);
         bool selected = logic->root_focus == i;
         bool available = !(i == ROOT_DIRECTORY && logic->screen == APP_SCREEN_RUNNING);
         SDL_Color bg = selected ? color_rgba(52, 45, 38, 250) : color_rgba(19, 34, 54, 235);
         SDL_Color border = selected ? color_rgba(255, 184, 77, 190) : color_rgba(45, 68, 98, 220);
-        ui_round_outline(ui, x + 20.0f, ry, w - 40.0f, row_h, 12.0f, border, bg);
-        if (selected) ui_round_rect(ui, x + 20.0f, ry + 9.0f, 4.0f, row_h - 18.0f, 2.0f, PAL.accent);
-        ui_text(ui, x + 37.0f, ry + 8.0f, 10.5f, selected ? PAL.accent : PAL.faint, nums[i]);
-        ui_text_bold(ui, x + 66.0f, ry + 5.0f, 17.0f, available ? PAL.text : PAL.faint,
+        ui_round_outline(ui, x + 18.0f, ry, w - 36.0f, row_h, 12.0f, border, bg);
+        if (selected) ui_round_rect(ui, x + 18.0f, ry + 11.0f, 4.0f, row_h - 22.0f, 2.0f, PAL.accent);
+        ui_text(ui, x + 32.0f, ry + 10.0f, FONT_CAPTION, selected ? PAL.accent : PAL.faint, nums[i]);
+        ui_text_bold(ui, x + 72.0f, ry + 8.0f, FONT_BODY, available ? PAL.text : PAL.faint,
                      en ? labels_en[i] : labels_zh[i]);
-        const char *sub = en ? subs_en[i] : subs_zh[i];
-        if (i == ROOT_DIRECTORY && !available) sub = en ? "Return home first to change the directory" : "请先退出游戏再修改目录";
-        ui_text_ellipsis(ui, x + 66.0f, ry + 27.0f, 10.2f, available ? PAL.muted : PAL.faint, sub, w - 120.0f);
-        ui_text_right(ui, x + w - 36.0f, ry + 13.0f, 18.0f, selected && available ? PAL.accent : PAL.faint, ">");
+        ui_text_right(ui, x + w - 30.0f, ry + 8.0f, FONT_TITLE, selected && available ? PAL.accent : PAL.faint, ">");
     }
+    const char *sub = en ? subs_en[logic->root_focus] : subs_zh[logic->root_focus];
+    if (logic->root_focus == ROOT_DIRECTORY && logic->screen == APP_SCREEN_RUNNING)
+        sub = en ? "Return home first to change the directory" : "请先退出游戏再修改目录";
+    ui_text_ellipsis(ui, x + 26.0f, y + h - 66.0f, FONT_CAPTION, PAL.muted, sub, w - 52.0f);
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
         { "A", text_zh_or_en(en, "确认", "Confirm") },
         { "B", text_zh_or_en(en, "返回", "Back") },
     };
-    draw_hints_centered(ui, x + w * 0.5f, y + h - 34.0f, hints, 3, 10.0f);
+    draw_hints_centered(ui, x + w * 0.5f, y + h - 36.0f, hints, 3, FONT_CAPTION);
 }
 
 static const char *display_field_description(int field, bool en)
 {
     if (field == 0) return en ? "Vertical placement of the phone screen" : "手机画面在屏幕上的垂直位置";
-    if (field == 1) return en ? "Fit keeps proportions; integer scales never overflow" : "自适应保持比例；整数缩放按屏幕可容纳的最大倍率显示";
+    if (field == 1) return en ? "Fit keeps aspect; integers never overflow" : "自适应保持比例；整数缩放不超出屏幕";
     if (field == 2) return en ? "Rotate the original phone picture" : "旋转原始手机画面";
-    return en ? "Cap the host frame rate; Auto follows the game" : "限制画面帧率；自动则跟随游戏";
+    return en ? "Cap frame rate; Auto follows the game" : "限制画面帧率；自动则跟随游戏";
 }
 
 static void render_overlay_display(J2meUi *ui, const UiScene *scene)
@@ -1003,18 +1011,19 @@ static void render_overlay_display(J2meUi *ui, const UiScene *scene)
     bool en = ui->english;
     const AppLogic *logic = scene->logic;
     const Settings *settings = scene->settings;
-    float w = fminf(548.0f, ui->vw - 36.0f);
-    float h = fminf(450.0f, ui->vh - 16.0f);
+    float w = fminf(608.0f, ui->vw - 24.0f);
+    float h = fminf(464.0f, ui->vh - 16.0f);
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 20.0f);
-    ui_round_rect(ui, x + 25.0f, y + 21.0f, 30.0f, 4.0f, 2.0f, PAL.accent);
-    ui_text_bold(ui, x + 25.0f, y + 34.0f, 25.0f, PAL.text,
+    ui_round_rect(ui, x + 22.0f, y + 16.0f, 30.0f, 4.0f, 2.0f, PAL.accent);
+    ui_text_bold(ui, x + 22.0f, y + 26.0f, FONT_TITLE, PAL.text,
                  text_zh_or_en(en, "显示设置", "Display settings"));
-    overlay_tag(ui, x + w - 97.0f, y + 33.0f, "DISPLAY");
-    ui_text(ui, x + 26.0f, y + 72.0f, 11.5f, PAL.muted,
+    overlay_tag_right(ui, x + w - 22.0f, y + 28.0f, "DISPLAY");
+    ui_text(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted,
             text_zh_or_en(en, "更改立即生效并自动保存", "Changes apply and save instantly"));
 
-    float rows_y = y + 94.0f, row_h = 59.0f, gap = 5.0f, rx = x + 22.0f, rw = w - 44.0f;
+    float rx = x + 20.0f, rw = w - 40.0f;
+    float rows_y = y + 90.0f, row_h = 64.0f, gap = 4.0f;
     for (int field = 0; field < DISPLAY_FIELD_COUNT; ++field) {
         float ry = rows_y + field * (row_h + gap);
         bool selected = logic->display_focus == field;
@@ -1024,18 +1033,18 @@ static void render_overlay_display(J2meUi *ui, const UiScene *scene)
         if (selected) ui_round_rect(ui, rx, ry + 12.0f, 4.0f, row_h - 24.0f, 2.0f, PAL.accent);
         static const char *field_en[] = { "Position", "Mode", "Orientation", "Frame rate" };
         static const char *field_zh[] = { "显示位置", "显示方式", "显示方向", "帧率" };
-        ui_text_bold(ui, rx + 18.0f, ry + 7.0f, 17.5f, PAL.text, en ? field_en[field] : field_zh[field]);
-        ui_text(ui, rx + 18.0f, ry + 33.0f, 10.8f, selected ? PAL.muted : PAL.faint,
-                display_field_description(field, en));
         const char *value = field == 0 ? settings_position_label(settings->position, en) :
                             field == 1 ? settings_mode_label(settings->mode, en) :
                             field == 2 ? settings_orientation_label(settings->orientation, en) :
                                          settings_frame_rate_label(settings->frame_rate, en);
-        float vw = ui_text_width(ui, 17.0f, value);
-        float group_x = rx + rw - 24.0f - (vw + 48.0f);
-        ui_text(ui, group_x, ry + 12.0f, 18.0f, selected ? PAL.accent : PAL.faint, "<");
-        ui_text(ui, group_x + 21.0f, ry + 11.0f, 17.0f, selected ? PAL.accent_soft : PAL.muted, value);
-        ui_text(ui, group_x + 29.0f + vw, ry + 12.0f, 18.0f, selected ? PAL.accent : PAL.faint, ">");
+        float vw = ui_text_width(ui, FONT_BODY, value);
+        float group_x = rx + rw - 16.0f - (vw + 46.0f);
+        ui_text_bold(ui, rx + 16.0f, ry + 4.0f, FONT_BODY, PAL.text, en ? field_en[field] : field_zh[field]);
+        ui_text_ellipsis(ui, rx + 16.0f, ry + 36.0f, FONT_CAPTION, selected ? PAL.muted : PAL.faint,
+                         display_field_description(field, en), group_x - rx - 24.0f);
+        ui_text(ui, group_x, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, "<");
+        ui_text(ui, group_x + 20.0f, ry + 14.0f, FONT_BODY, selected ? PAL.accent_soft : PAL.muted, value);
+        ui_text_right(ui, rx + rw - 16.0f, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, ">");
     }
 
     int sw = scene->lcd_scale_w > 0 ? scene->lcd_scale_w : ui->width;
@@ -1053,13 +1062,13 @@ static void render_overlay_display(J2meUi *ui, const UiScene *scene)
                  en ? "Current output: %d × %d · %s" : "当前输出：%d × %d · %s",
                  view.rotated_width, view.rotated_height, settings_mode_label(settings->mode, en));
     }
-    ui_text(ui, x + 26.0f, y + h - 54.0f, 10.8f, PAL.mint, summary);
+    ui_text_ellipsis(ui, x + 24.0f, y + h - 88.0f, FONT_CAPTION, PAL.mint, summary, w - 48.0f);
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
         { "左右 / A", text_zh_or_en(en, "更改", "Change") },
         { "B", text_zh_or_en(en, "返回", "Back") },
     };
-    draw_hints_centered(ui, x + w * 0.5f, y + h - 31.0f, hints, 3, 10.0f);
+    draw_hints_centered(ui, x + w * 0.5f, y + h - 36.0f, hints, 3, FONT_CAPTION);
 }
 
 static void render_overlay_phone(J2meUi *ui, const UiScene *scene)
@@ -1067,18 +1076,18 @@ static void render_overlay_phone(J2meUi *ui, const UiScene *scene)
     bool en = ui->english;
     const AppLogic *logic = scene->logic;
     const Settings *settings = scene->settings;
-    float w = fminf(500.0f, ui->vw - 36.0f);
-    float h = fminf(400.0f, ui->vh - 16.0f);
+    float w = fminf(608.0f, ui->vw - 24.0f);
+    float h = fminf(464.0f, ui->vh - 16.0f);
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 20.0f);
-    ui_round_rect(ui, x + 25.0f, y + 21.0f, 30.0f, 4.0f, 2.0f, PAL.accent);
-    ui_text_bold(ui, x + 25.0f, y + 34.0f, 25.0f, PAL.text,
+    ui_round_rect(ui, x + 22.0f, y + 16.0f, 30.0f, 4.0f, 2.0f, PAL.accent);
+    ui_text_bold(ui, x + 22.0f, y + 26.0f, FONT_TITLE, PAL.text,
                  text_zh_or_en(en, "机型与声音", "Phone & sound"));
-    overlay_tag(ui, x + w - 88.0f, y + 33.0f, "DEVICE");
-    ui_text(ui, x + 26.0f, y + 72.0f, 11.5f, PAL.muted,
+    overlay_tag_right(ui, x + w - 22.0f, y + 28.0f, "DEVICE");
+    ui_text(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted,
             text_zh_or_en(en, "选择模拟的手机键位与声音", "Choose the emulated phone layout and sound"));
 
-    float rx = x + 22.0f, rw = w - 44.0f, rows_y = y + 98.0f, row_h = 66.0f, gap = 7.0f;
+    float rx = x + 20.0f, rw = w - 40.0f, rows_y = y + 92.0f, row_h = 86.0f, gap = 6.0f;
     for (int i = 0; i < 3; ++i) {
         float ry = rows_y + i * (row_h + gap);
         bool selected = logic->phone_focus == i;
@@ -1088,35 +1097,31 @@ static void render_overlay_phone(J2meUi *ui, const UiScene *scene)
         if (selected) ui_round_rect(ui, rx, ry + 13.0f, 4.0f, row_h - 26.0f, 2.0f, PAL.accent);
         static const char *labels_en[] = { "Phone model", "Volume", "Frame rate" };
         static const char *labels_zh[] = { "手机机型", "音量", "帧率" };
-        static const char *subs_en[] = { "Changes which key codes MIDlets receive",
+        static const char *subs_en[] = { "Which key codes MIDlets receive",
                                          "Master volume for WAV, MIDI and tones",
                                          "Caps how fast frames are presented" };
-        static const char *subs_zh[] = { "决定游戏收到的按键代码（诺基亚 / 西门子 / 摩托罗拉）",
+        static const char *subs_zh[] = { "决定游戏收到的按键代码（按机型选择）",
                                          "WAV、MIDI 与提示音的总音量",
                                          "限制画面的刷新速度" };
-        ui_text_bold(ui, rx + 18.0f, ry + 8.0f, 17.5f, PAL.text, en ? labels_en[i] : labels_zh[i]);
-        ui_text(ui, rx + 18.0f, ry + 38.0f, 10.8f, selected ? PAL.muted : PAL.faint, en ? subs_en[i] : subs_zh[i]);
         char value[64];
         if (i == 0) snprintf(value, sizeof(value), "%s", settings_phone_label(settings->phone, en));
         else if (i == 1) snprintf(value, sizeof(value), "%d%%", settings->volume);
         else snprintf(value, sizeof(value), "%s", settings_frame_rate_label(settings->frame_rate, en));
-        float vw = ui_text_width(ui, 17.0f, value);
-        float group_x = rx + rw - 24.0f - (vw + 48.0f);
-        ui_text(ui, group_x, ry + 16.0f, 18.0f, selected ? PAL.accent : PAL.faint, "<");
-        ui_text(ui, group_x + 21.0f, ry + 15.0f, 17.0f, selected ? PAL.accent_soft : PAL.muted, value);
-        ui_text(ui, group_x + 29.0f + vw, ry + 16.0f, 18.0f, selected ? PAL.accent : PAL.faint, ">");
-        if (i == 1) {
-            float bar_w = 86.0f;
-            ui_round_rect(ui, rx + 18.0f, ry + 24.0f, bar_w, 7.0f, 3.5f, color_rgba(27, 48, 73, 255));
-            ui_round_rect(ui, rx + 18.0f, ry + 24.0f, bar_w * settings->volume / 100.0f, 7.0f, 3.5f, PAL.mint);
-        }
+        float vw = ui_text_width(ui, FONT_BODY, value);
+        float group_x = rx + rw - 16.0f - (vw + 46.0f);
+        ui_text_bold(ui, rx + 16.0f, ry + 4.0f, FONT_BODY, PAL.text, en ? labels_en[i] : labels_zh[i]);
+        ui_text_ellipsis(ui, rx + 16.0f, ry + 36.0f, FONT_CAPTION, selected ? PAL.muted : PAL.faint,
+                         en ? subs_en[i] : subs_zh[i], group_x - rx - 24.0f);
+        ui_text(ui, group_x, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, "<");
+        ui_text(ui, group_x + 20.0f, ry + 14.0f, FONT_BODY, selected ? PAL.accent_soft : PAL.muted, value);
+        ui_text_right(ui, rx + rw - 16.0f, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, ">");
     }
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
         { "左右 / A", text_zh_or_en(en, "更改", "Change") },
         { "B", text_zh_or_en(en, "返回", "Back") },
     };
-    draw_hints_centered(ui, x + w * 0.5f, y + h - 31.0f, hints, 3, 10.0f);
+    draw_hints_centered(ui, x + w * 0.5f, y + h - 36.0f, hints, 3, FONT_CAPTION);
 }
 
 static void draw_scrollbar(J2meUi *ui, float x, float y, float height, int first, int visible, int count)
@@ -1140,22 +1145,22 @@ static void render_overlay_mapping(J2meUi *ui, const UiScene *scene)
 {
     bool en = ui->english;
     const AppLogic *logic = scene->logic;
-    float w = fminf(580.0f, ui->vw - 30.0f);
-    float h = 424.0f;
+    float w = fminf(608.0f, ui->vw - 24.0f);
+    float h = fminf(464.0f, ui->vh - 16.0f);
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 18.0f);
-    ui_round_rect(ui, x + 23.0f, y + 18.0f, 28.0f, 4.0f, 2.0f, PAL.accent);
-    ui_text_bold(ui, x + 23.0f, y + 29.0f, 23.0f, PAL.text,
+    ui_round_rect(ui, x + 22.0f, y + 16.0f, 28.0f, 4.0f, 2.0f, PAL.accent);
+    ui_text_bold(ui, x + 22.0f, y + 26.0f, FONT_TITLE, PAL.text,
                  text_zh_or_en(en, "按键映射", "Key mapping"));
-    ui_text(ui, x + 24.0f, y + 61.0f, 10.8f, PAL.muted,
-            text_zh_or_en(en, "仅影响游戏；模拟器菜单按键固定", "Games only · menus keep fixed controls"));
     char progress[80];
     snprintf(progress, sizeof(progress), "%d / %d", logic->mapping_focus + 1, MAP_SOURCE_COUNT);
-    ui_text_right(ui, x + w - 28.0f, y + 37.0f, 12.0f, PAL.accent, progress);
+    ui_text_right(ui, x + w - 24.0f, y + 34.0f, FONT_CAPTION, PAL.accent, progress);
+    ui_text(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted,
+            text_zh_or_en(en, "仅影响游戏；模拟器菜单按键固定", "Games only · menus keep fixed controls"));
 
-    const int visible = 9;
-    const float row_h = 31.0f, gap = 3.0f;
-    float list_y = y + 80.0f;
+    const int visible = 8;
+    const float row_h = 38.0f, gap = 2.0f;
+    float list_y = y + 92.0f;
     int first = logic_mapping_visible_first(logic, visible);
     for (int row = 0; row < visible; ++row) {
         int index = first + row;
@@ -1164,19 +1169,18 @@ static void render_overlay_mapping(J2meUi *ui, const UiScene *scene)
         bool selected = index == logic->mapping_focus;
         SDL_Color bg = selected ? color_rgba(49, 44, 39, 250) : color_rgba(18, 33, 53, 220);
         SDL_Color border = selected ? color_rgba(255, 184, 77, 170) : color_rgba(41, 62, 90, 160);
-        ui_round_outline(ui, x + 18.0f, ry, w - 40.0f, row_h, 8.0f, border, bg);
-        if (selected) ui_round_rect(ui, x + 18.0f, ry + 6.0f, 3.0f, row_h - 12.0f, 1.5f, PAL.accent);
-        ui_text(ui, x + 34.0f, ry + 6.0f, 14.2f, selected ? PAL.text : color_rgba(208, 220, 236, 255),
-                settings_source_label(index, en));
-        ui_text(ui, x + 214.0f, ry + 5.0f, 14.0f, PAL.faint, ">");
+        ui_round_outline(ui, x + 18.0f, ry, w - 36.0f, row_h, 8.0f, border, bg);
+        if (selected) ui_round_rect(ui, x + 18.0f, ry + 8.0f, 3.0f, row_h - 16.0f, 1.5f, PAL.accent);
         int target = settings_selected_mapping(scene->settings, index);
+        const char *target_label = settings_target_label(target, en);
         SDL_Color target_color = target == J2ME_TARGET_NONE ? PAL.faint : (selected ? PAL.accent : PAL.accent_soft);
-        ui_text(ui, x + 238.0f, ry + 6.0f, 14.2f, target_color, settings_target_label(target, en));
-        if (target != J2ME_TARGET_NONE && default_mapping_value(index) == target) {
-            ui_text_right(ui, x + w - 38.0f, ry + 8.0f, 9.5f, PAL.faint, text_zh_or_en(en, "默认", "default"));
-        }
+        float tw = ui_text_width(ui, FONT_BODY, target_label);
+        ui_text_right(ui, x + w - 26.0f, ry + 4.0f, FONT_BODY, target_color, target_label);
+        ui_text_right(ui, x + w - 36.0f - tw, ry + 4.0f, FONT_BODY, PAL.faint, ">");
+        ui_text_ellipsis(ui, x + 28.0f, ry + 4.0f, FONT_BODY, selected ? PAL.text : color_rgba(208, 220, 236, 255),
+                         settings_source_label(index, en), w - 108.0f - tw);
     }
-    draw_scrollbar(ui, x + w - 26.0f, list_y + 2.0f, visible * (row_h + gap) - gap - 4.0f,
+    draw_scrollbar(ui, x + w - 22.0f, list_y + 2.0f, visible * (row_h + gap) - gap - 4.0f,
                    first, visible, MAP_SOURCE_COUNT);
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
@@ -1184,29 +1188,29 @@ static void render_overlay_mapping(J2meUi *ui, const UiScene *scene)
         { "X", text_zh_or_en(en, "恢复默认", "Reset") },
         { "B", text_zh_or_en(en, "返回", "Back") },
     };
-    draw_hints_centered(ui, x + w * 0.5f, y + h - 34.0f, hints, 4, 10.0f);
+    draw_hints_centered(ui, x + w * 0.5f, y + h - 36.0f, hints, 4, FONT_CAPTION);
 }
 
 static void render_overlay_picker(J2meUi *ui, const UiScene *scene)
 {
     bool en = ui->english;
     const AppLogic *logic = scene->logic;
-    float w = fminf(446.0f, ui->vw - 44.0f);
-    float h = 420.0f;
+    float w = fminf(520.0f, ui->vw - 24.0f);
+    float h = fminf(464.0f, ui->vh - 16.0f);
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 18.0f);
-    ui_round_rect(ui, x + 23.0f, y + 18.0f, 28.0f, 4.0f, 2.0f, PAL.accent);
-    ui_text_bold(ui, x + 23.0f, y + 29.0f, 23.0f, PAL.text,
+    ui_round_rect(ui, x + 22.0f, y + 16.0f, 28.0f, 4.0f, 2.0f, PAL.accent);
+    ui_text_bold(ui, x + 22.0f, y + 26.0f, FONT_TITLE, PAL.text,
                  text_zh_or_en(en, "选择目标按键", "Choose target key"));
     char subtitle[160];
     snprintf(subtitle, sizeof(subtitle), "%s  →  %s",
              settings_source_label(logic->mapping_focus, en),
              settings_target_label(settings_selected_mapping(scene->settings, logic->mapping_focus), en));
-    ui_text(ui, x + 24.0f, y + 62.0f, 11.5f, PAL.muted, subtitle);
+    ui_text_ellipsis(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted, subtitle, w - 48.0f);
 
-    const int visible = 9;
-    const float row_h = 31.0f, gap = 3.0f;
-    float list_y = y + 83.0f;
+    const int visible = 8;
+    const float row_h = 38.0f, gap = 2.0f;
+    float list_y = y + 92.0f;
     int first = logic_picker_visible_first(logic, visible);
     int assigned = settings_selected_mapping(scene->settings, logic->mapping_focus);
     for (int row = 0; row < visible; ++row) {
@@ -1216,33 +1220,33 @@ static void render_overlay_picker(J2meUi *ui, const UiScene *scene)
         bool selected = index == logic->picker_focus;
         SDL_Color bg = selected ? color_rgba(49, 44, 39, 250) : color_rgba(18, 33, 53, 220);
         SDL_Color border = selected ? color_rgba(255, 184, 77, 170) : color_rgba(41, 62, 90, 160);
-        ui_round_outline(ui, x + 20.0f, ry, w - 44.0f, row_h, 8.0f, border, bg);
-        if (selected) ui_round_rect(ui, x + 20.0f, ry + 6.0f, 3.0f, row_h - 12.0f, 1.5f, PAL.accent);
+        ui_round_outline(ui, x + 18.0f, ry, w - 36.0f, row_h, 8.0f, border, bg);
+        if (selected) ui_round_rect(ui, x + 18.0f, ry + 8.0f, 3.0f, row_h - 16.0f, 1.5f, PAL.accent);
         SDL_Color label_color = index == J2ME_TARGET_NONE ? PAL.faint : (selected ? PAL.text : color_rgba(208, 220, 236, 255));
-        ui_text(ui, x + 36.0f, ry + 6.0f, 14.2f, label_color, settings_target_label(index, en));
+        ui_text(ui, x + 30.0f, ry + 4.0f, FONT_BODY, label_color, settings_target_label(index, en));
         if (assigned == index) {
             const char *current = text_zh_or_en(en, "当前", "current");
-            float tw = ui_text_width(ui, 9.5f, current) + 14.0f;
-            ui_round_rect(ui, x + w - 38.0f - tw, ry + 5.0f, tw, 20.0f, 6.0f, color_rgba(83, 216, 179, 26));
-            ui_text(ui, x + w - 38.0f - tw + 7.0f, ry + 8.5f, 9.5f, PAL.mint, current);
+            float tw = ui_text_width(ui, FONT_CAPTION, current) + 16.0f;
+            ui_round_rect(ui, x + w - 26.0f - tw, ry + 4.0f, tw, 30.0f, 6.0f, color_rgba(83, 216, 179, 26));
+            ui_text(ui, x + w - 26.0f - tw + 8.0f, ry + 6.0f, FONT_CAPTION, PAL.mint, current);
         }
     }
-    draw_scrollbar(ui, x + w - 26.0f, list_y + 2.0f, visible * (row_h + gap) - gap - 4.0f,
+    draw_scrollbar(ui, x + w - 22.0f, list_y + 2.0f, visible * (row_h + gap) - gap - 4.0f,
                    first, visible, J2ME_TARGET_CHOICE_COUNT);
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
         { "A", text_zh_or_en(en, "确定", "Apply") },
         { "B", text_zh_or_en(en, "返回", "Back") },
     };
-    draw_hints_centered(ui, x + w * 0.5f, y + h - 34.0f, hints, 3, 10.0f);
+    draw_hints_centered(ui, x + w * 0.5f, y + h - 36.0f, hints, 3, FONT_CAPTION);
 }
 
 static void render_overlay_confirm(J2meUi *ui, const UiScene *scene)
 {
     bool en = ui->english;
     const AppLogic *logic = scene->logic;
-    float w = fminf(458.0f, ui->vw - 42.0f);
-    float h = 274.0f;
+    float w = fminf(580.0f, ui->vw - 24.0f);
+    float h = 296.0f;
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 20.0f);
     const char *tag, *title, *body;
@@ -1272,12 +1276,12 @@ static void render_overlay_confirm(J2meUi *ui, const UiScene *scene)
         hints[0].key = "A"; hints[0].label = text_zh_or_en(en, "退出", "Exit");
         hints[1].key = "B"; hints[1].label = text_zh_or_en(en, "取消", "Cancel");
     }
-    float tw = ui_text_width(ui, 12.0f, tag) + 24.0f;
-    ui_round_rect(ui, x + 26.0f, y + 26.0f, tw, 28.0f, 8.0f, color_alpha(tag_color, 34));
-    ui_text_bold(ui, x + 38.0f, y + 32.0f, 12.0f, tag_color, tag);
-    ui_text_bold(ui, x + 26.0f, y + 72.0f, 24.0f, PAL.text, title);
-    ui_wrapped(ui, x + 26.0f, y + 116.0f, w - 52.0f, 13.2f, PAL.muted, body, 22.0f, false, 0.0f);
-    draw_hints_centered(ui, x + w * 0.5f, y + h - 38.0f, hints, 2, 11.0f);
+    float tw = ui_text_width(ui, FONT_CAPTION, tag) + 22.0f;
+    ui_round_rect(ui, x + 24.0f, y + 20.0f, tw, 34.0f, 8.0f, color_alpha(tag_color, 34));
+    ui_text_bold(ui, x + 35.0f, y + 23.0f, FONT_CAPTION, tag_color, tag);
+    ui_text_bold(ui, x + 24.0f, y + 64.0f, FONT_TITLE, PAL.text, title);
+    ui_wrapped(ui, x + 24.0f, y + 116.0f, w - 48.0f, FONT_CAPTION, PAL.muted, body, 32.0f, false, 0.0f);
+    draw_hints_centered(ui, x + w * 0.5f, y + h - 40.0f, hints, 2, FONT_CAPTION);
 }
 
 static void render_overlay_directory(J2meUi *ui, const UiScene *scene)
@@ -1285,22 +1289,22 @@ static void render_overlay_directory(J2meUi *ui, const UiScene *scene)
     bool en = ui->english;
     const AppLogic *logic = scene->logic;
     const DirectoryBrowser *browser = scene->directory;
-    float w = fminf(568.0f, ui->vw - 36.0f);
-    float h = fminf(430.0f, ui->vh - 28.0f);
+    float w = fminf(608.0f, ui->vw - 24.0f);
+    float h = fminf(464.0f, ui->vh - 16.0f);
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 20.0f);
-    ui_round_rect(ui, x + 25.0f, y + 21.0f, 30.0f, 4.0f, 2.0f, PAL.accent);
-    ui_text_bold(ui, x + 25.0f, y + 34.0f, 25.0f, PAL.text,
+    ui_round_rect(ui, x + 22.0f, y + 16.0f, 30.0f, 4.0f, 2.0f, PAL.accent);
+    ui_text_bold(ui, x + 22.0f, y + 26.0f, FONT_TITLE, PAL.text,
                  text_zh_or_en(en, "J2ME 目录设置", "J2ME directory"));
-    overlay_tag(ui, x + w - 93.0f, y + 32.0f, "FOLDER");
-    ui_text(ui, x + 26.0f, y + 70.0f, 10.5f, PAL.muted, text_zh_or_en(en, "当前浏览", "Browsing"));
-    ui_text_ellipsis(ui, x + 26.0f, y + 84.0f, 14.5f, PAL.accent_soft, browser->current, w - 52.0f);
+    overlay_tag_right(ui, x + w - 22.0f, y + 28.0f, "FOLDER");
+    ui_text(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted, text_zh_or_en(en, "当前浏览", "Browsing"));
+    ui_text_ellipsis(ui, x + 24.0f, y + 88.0f, FONT_BODY, PAL.accent_soft, browser->current, w - 48.0f);
     char default_line[EASYJ2ME_MAX_PATH + 24];
     snprintf(default_line, sizeof(default_line), "%s%s",
              en ? "Default: " : "默认：", scene->default_data_root ? scene->default_data_root : "");
-    ui_text_ellipsis(ui, x + 26.0f, y + 106.0f, 10.5f, PAL.faint, default_line, w - 52.0f);
+    ui_text_ellipsis(ui, x + 24.0f, y + 120.0f, FONT_CAPTION, PAL.faint, default_line, w - 48.0f);
 
-    float rows_y = y + 130.0f, row_h = 35.0f, gap = 3.0f;
+    float rows_y = y + 150.0f, row_h = 37.0f, gap = 2.0f;
     int visible = 6;
     if (visible > browser->count) visible = browser->count;
     int first = logic->dir_focus - visible / 2;
@@ -1308,7 +1312,7 @@ static void render_overlay_directory(J2meUi *ui, const UiScene *scene)
     if (first + visible > browser->count) first = browser->count - visible;
     if (first < 0) first = 0;
     if (browser->count == 0) {
-        ui_text(ui, x + 30.0f, rows_y + 10.0f, 13.0f, PAL.muted,
+        ui_text(ui, x + 30.0f, rows_y + 10.0f, FONT_BODY, PAL.muted,
                 browser->error[0] ? browser->error : text_zh_or_en(en, "没有可浏览的目录", "No directory to browse"));
     }
     for (int row = 0; row < visible; ++row) {
@@ -1318,8 +1322,8 @@ static void render_overlay_directory(J2meUi *ui, const UiScene *scene)
         float ry = rows_y + row * (row_h + gap);
         SDL_Color bg = selected ? color_rgba(52, 45, 38, 250) : color_rgba(19, 34, 54, 232);
         SDL_Color border = selected ? color_rgba(255, 184, 77, 190) : color_rgba(45, 68, 98, 220);
-        ui_round_outline(ui, x + 22.0f, ry, w - 44.0f, row_h, 9.0f, border, bg);
-        if (selected) ui_round_rect(ui, x + 22.0f, ry + 8.0f, 3.0f, row_h - 16.0f, 1.5f, PAL.accent);
+        ui_round_outline(ui, x + 20.0f, ry, w - 40.0f, row_h, 9.0f, border, bg);
+        if (selected) ui_round_rect(ui, x + 20.0f, ry + 8.0f, 3.0f, row_h - 16.0f, 1.5f, PAL.accent);
         char label[320];
         const char *text;
         if (entry->kind == DIRECTORY_ENTRY_APPLY) text = text_zh_or_en(en, "使用此目录", "Use this directory");
@@ -1329,26 +1333,27 @@ static void render_overlay_directory(J2meUi *ui, const UiScene *scene)
             snprintf(label, sizeof(label), "%s%s", en ? "[DIR] " : "目录  ", entry->name);
             text = label;
         }
-        ui_text_ellipsis(ui, x + 40.0f, ry + 8.0f, 13.0f, selected ? PAL.accent_soft : PAL.text, text, w - 86.0f);
+        ui_text_ellipsis(ui, x + 34.0f, ry + 3.0f, FONT_BODY, selected ? PAL.accent_soft : PAL.text, text, w - 82.0f);
         if (entry->kind == DIRECTORY_ENTRY_APPLY) {
-            ui_text_right(ui, x + w - 31.0f, ry + 8.0f, 12.0f, selected ? PAL.accent : PAL.faint, "A");
+            ui_text_right(ui, x + w - 30.0f, ry + 3.0f, FONT_BODY, selected ? PAL.accent : PAL.faint, "A");
         } else if (entry->kind == DIRECTORY_ENTRY_SUBDIR) {
-            ui_text_right(ui, x + w - 31.0f, ry + 8.0f, 14.0f, selected ? PAL.accent : PAL.faint, ">");
+            ui_text_right(ui, x + w - 30.0f, ry + 3.0f, FONT_BODY, selected ? PAL.accent : PAL.faint, ">");
         }
     }
     if (browser->count > 0) {
         char position[64];
         snprintf(position, sizeof(position), "%d / %d", logic->dir_focus + 1, browser->count);
-        ui_text_right(ui, x + w - 26.0f, y + h - 53.0f, 10.0f, PAL.faint, position);
-        ui_text(ui, x + 26.0f, y + h - 53.0f, 10.0f, PAL.faint,
-                text_zh_or_en(en, "只显示文件夹；不会跟随符号链接", "Folders only; symlinks are not followed"));
+        ui_text_right(ui, x + w - 24.0f, y + h - 76.0f, FONT_CAPTION, PAL.faint, position);
+        ui_text_ellipsis(ui, x + 24.0f, y + h - 76.0f, FONT_CAPTION, PAL.faint,
+                         text_zh_or_en(en, "只显示文件夹；不跟随符号链接", "Folders only; symlinks are not followed"),
+                         w - 130.0f);
     }
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
         { "A", text_zh_or_en(en, "进入 / 设定", "Open / apply") },
         { "B", text_zh_or_en(en, "返回", "Back") },
     };
-    draw_hints_centered(ui, x + w * 0.5f, y + h - 30.0f, hints, 3, 10.0f);
+    draw_hints_centered(ui, x + w * 0.5f, y + h - 36.0f, hints, 3, FONT_CAPTION);
 }
 
 static void render_overlay_program_menu(J2meUi *ui, const UiScene *scene)
@@ -1356,13 +1361,13 @@ static void render_overlay_program_menu(J2meUi *ui, const UiScene *scene)
     bool en = ui->english;
     const AppLogic *logic = scene->logic;
     const ProgramList *programs = scene->programs;
-    float w = fminf(430.0f, ui->vw - 40.0f);
-    float h = fminf(450.0f, ui->vh - 16.0f);
+    float w = fminf(608.0f, ui->vw - 24.0f);
+    float h = fminf(464.0f, ui->vh - 16.0f);
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 18.0f);
     ui_round_rect(ui, x + 24.0f, y + 18.0f, 30.0f, 4.0f, 2.0f, PAL.accent);
-    ui_text_bold(ui, x + 24.0f, y + 30.0f, 24.0f, PAL.text, text_zh_or_en(en, "游戏菜单", "Game menu"));
-    ui_text_right(ui, x + w - 24.0f, y + 38.0f, 9.0f, PAL.faint, "Y");
+    ui_text_bold(ui, x + 24.0f, y + 28.0f, FONT_TITLE, PAL.text, text_zh_or_en(en, "游戏菜单", "Game menu"));
+    ui_text_right(ui, x + w - 24.0f, y + 36.0f, FONT_CAPTION, PAL.faint, "Y");
 
     char subtitle[400];
     if (logic->program_focus >= 0 && programs && logic->program_focus < programs->count) {
@@ -1373,7 +1378,7 @@ static void render_overlay_program_menu(J2meUi *ui, const UiScene *scene)
     } else {
         snprintf(subtitle, sizeof(subtitle), "%s", text_zh_or_en(en, "没有可选的 J2ME 游戏", "No J2ME game selected"));
     }
-    ui_text_ellipsis(ui, x + 25.0f, y + 68.0f, 12.0f, PAL.muted, subtitle, w - 50.0f);
+    ui_text_ellipsis(ui, x + 24.0f, y + 66.0f, FONT_CAPTION, PAL.muted, subtitle, w - 48.0f);
 
     const char *labels_en[] = { "Add to favorites", "Remove from favorites", "Sort order", "Delete JAR", "Back" };
     const char *labels_zh[] = { "添加收藏", "取消收藏", "排列方式", "删除游戏", "返回" };
@@ -1382,52 +1387,52 @@ static void render_overlay_program_menu(J2meUi *ui, const UiScene *scene)
     const char *subs_zh[] = { "将当前游戏加入收藏", "从收藏中移除当前游戏", "按名称或大小排列",
                               "永久删除当前 JAR 文件", "关闭游戏菜单" };
     bool has_program = programs && programs->count > 0;
-    float rows_y = y + 98.0f, row_h = 52.0f, gap = 6.0f;
+    float rows_y = y + 96.0f, row_h = 58.0f, gap = 4.0f;
     for (int i = 0; i < 5; ++i) {
         bool disabled = !has_program && (i == 0 || i == 1 || i == 3);
         bool selected = logic->program_menu_focus == i;
         float ry = rows_y + i * (row_h + gap);
         SDL_Color bg = selected ? color_rgba(52, 45, 38, 248) : color_rgba(19, 34, 54, 236);
         SDL_Color border = selected ? color_rgba(255, 184, 77, 190) : color_rgba(45, 68, 98, 220);
-        ui_round_outline(ui, x + 20.0f, ry, w - 40.0f, row_h, 10.0f, border, bg);
-        if (selected) ui_round_rect(ui, x + 20.0f, ry + 10.0f, 3.0f, row_h - 20.0f, 1.5f, PAL.accent);
-        ui_text_bold(ui, x + 40.0f, ry + 5.0f, 16.0f,
+        ui_round_outline(ui, x + 18.0f, ry, w - 36.0f, row_h, 10.0f, border, bg);
+        if (selected) ui_round_rect(ui, x + 18.0f, ry + 10.0f, 3.0f, row_h - 20.0f, 1.5f, PAL.accent);
+        ui_text_bold(ui, x + 36.0f, ry + 4.0f, FONT_BODY,
                      disabled ? PAL.faint : (selected ? PAL.accent_soft : PAL.text),
                      en ? labels_en[i] : labels_zh[i]);
-        ui_text_ellipsis(ui, x + 40.0f, ry + 29.0f, 10.0f, disabled ? PAL.faint : PAL.muted,
-                         en ? subs_en[i] : subs_zh[i], w - 92.0f);
-        ui_text_right(ui, x + w - 32.0f, ry + 15.0f, 18.0f, selected && !disabled ? PAL.accent : PAL.faint, ">");
+        ui_text_ellipsis(ui, x + 36.0f, ry + 30.0f, FONT_CAPTION, disabled ? PAL.faint : PAL.muted,
+                         en ? subs_en[i] : subs_zh[i], w - 88.0f);
+        ui_text_right(ui, x + w - 30.0f, ry + 12.0f, FONT_TITLE, selected && !disabled ? PAL.accent : PAL.faint, ">");
     }
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
         { "A", text_zh_or_en(en, "确认", "Confirm") },
         { "B", text_zh_or_en(en, "返回", "Back") },
     };
-    draw_hints_centered(ui, x + w * 0.5f, y + h - 30.0f, hints, 3, 9.5f);
+    draw_hints_centered(ui, x + w * 0.5f, y + h - 36.0f, hints, 3, FONT_CAPTION);
 }
 
 static void render_overlay_program_sort(J2meUi *ui, const UiScene *scene)
 {
     bool en = ui->english;
     const AppLogic *logic = scene->logic;
-    float w = fminf(430.0f, ui->vw - 40.0f);
-    float h = fminf(370.0f, ui->vh - 16.0f);
+    float w = fminf(520.0f, ui->vw - 24.0f);
+    float h = fminf(380.0f, ui->vh - 16.0f);
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 18.0f);
-    ui_text_bold(ui, x + 24.0f, y + 28.0f, 24.0f, PAL.text, text_zh_or_en(en, "排列方式", "Sort order"));
-    ui_text(ui, x + 25.0f, y + 68.0f, 11.5f, PAL.muted,
+    ui_text_bold(ui, x + 24.0f, y + 24.0f, FONT_TITLE, PAL.text, text_zh_or_en(en, "排列方式", "Sort order"));
+    ui_text(ui, x + 25.0f, y + 66.0f, FONT_CAPTION, PAL.muted,
             text_zh_or_en(en, "选择游戏列表的排列顺序", "Choose how the game list is ordered"));
-    float rows_y = y + 100.0f, row_h = 48.0f, gap = 6.0f;
+    float rows_y = y + 104.0f, row_h = 52.0f, gap = 6.0f;
     for (int i = 0; i < PROGRAM_SORT_COUNT; ++i) {
         bool selected = logic->program_sort_focus == i;
         float ry = rows_y + i * (row_h + gap);
         SDL_Color bg = selected ? color_rgba(52, 45, 38, 248) : color_rgba(19, 34, 54, 236);
         SDL_Color border = selected ? color_rgba(255, 184, 77, 190) : color_rgba(45, 68, 98, 220);
         ui_round_outline(ui, x + 20.0f, ry, w - 40.0f, row_h, 10.0f, border, bg);
-        if (selected) ui_round_rect(ui, x + 20.0f, ry + 9.0f, 3.0f, row_h - 18.0f, 1.5f, PAL.accent);
-        ui_text_bold(ui, x + 42.0f, ry + 12.0f, 17.0f, selected ? PAL.accent_soft : PAL.text, settings_sort_label(i, en));
+        if (selected) ui_round_rect(ui, x + 20.0f, ry + 10.0f, 3.0f, row_h - 20.0f, 1.5f, PAL.accent);
+        ui_text_bold(ui, x + 40.0f, ry + 9.0f, FONT_BODY, selected ? PAL.accent_soft : PAL.text, settings_sort_label(i, en));
         if (scene->settings->sort_mode == i) {
-            ui_text_right(ui, x + w - 34.0f, ry + 15.0f, 10.5f, PAL.mint, en ? "current" : "当前");
+            ui_text_right(ui, x + w - 32.0f, ry + 11.0f, FONT_CAPTION, PAL.mint, en ? "current" : "当前");
         }
     }
     Hint hints[] = {
@@ -1435,7 +1440,7 @@ static void render_overlay_program_sort(J2meUi *ui, const UiScene *scene)
         { "A", text_zh_or_en(en, "确认", "Confirm") },
         { "B", text_zh_or_en(en, "返回", "Back") },
     };
-    draw_hints_centered(ui, x + w * 0.5f, y + h - 27.0f, hints, 3, 9.5f);
+    draw_hints_centered(ui, x + w * 0.5f, y + h - 36.0f, hints, 3, FONT_CAPTION);
 }
 
 static void render_overlay_delete_program(J2meUi *ui, const UiScene *scene)
@@ -1443,72 +1448,70 @@ static void render_overlay_delete_program(J2meUi *ui, const UiScene *scene)
     bool en = ui->english;
     const AppLogic *logic = scene->logic;
     const ProgramList *programs = scene->programs;
-    float w = fminf(470.0f, ui->vw - 40.0f);
-    float h = 228.0f;
+    float w = fminf(580.0f, ui->vw - 24.0f);
+    float h = 280.0f;
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 18.0f);
-    ui_text_bold(ui, x + 24.0f, y + 24.0f, 23.0f, PAL.text, text_zh_or_en(en, "删除 JAR 文件？", "Delete JAR file?"));
+    ui_text_bold(ui, x + 24.0f, y + 22.0f, FONT_TITLE, PAL.text, text_zh_or_en(en, "删除 JAR 文件？", "Delete JAR file?"));
     if (programs && logic->program_focus >= 0 && logic->program_focus < programs->count) {
-        ui_text_ellipsis(ui, x + 25.0f, y + 68.0f, 14.0f, PAL.accent_soft, programs->items[logic->program_focus].name, w - 50.0f);
+        ui_text_ellipsis(ui, x + 25.0f, y + 68.0f, FONT_BODY, PAL.accent_soft, programs->items[logic->program_focus].name, w - 50.0f);
     }
-    ui_text(ui, x + 25.0f, y + 100.0f, 11.5f, PAL.muted,
+    ui_text(ui, x + 25.0f, y + 108.0f, FONT_CAPTION, PAL.muted,
             text_zh_or_en(en, "此操作会删除该文件，无法撤销。", "This deletes the file permanently."));
     Hint hints[] = {
         { "A", text_zh_or_en(en, "确认删除", "Delete") },
         { "B", text_zh_or_en(en, "取消", "Cancel") },
     };
-    draw_hints_centered(ui, x + w * 0.5f, y + h - 34.0f, hints, 2, 10.0f);
+    draw_hints_centered(ui, x + w * 0.5f, y + h - 38.0f, hints, 2, FONT_CAPTION);
 }
 
 static void render_overlay_about(J2meUi *ui, const UiScene *scene)
 {
     bool en = ui->english;
-    float w = fminf(560.0f, ui->vw - 36.0f);
-    float h = fminf(436.0f, ui->vh - 20.0f);
+    float w = fminf(608.0f, ui->vw - 24.0f);
+    float h = fminf(464.0f, ui->vh - 16.0f);
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 20.0f);
-    draw_logo(ui, x + 24.0f, y + 22.0f, 44.0f);
-    ui_text_bold(ui, x + 80.0f, y + 24.0f, 25.0f, PAL.text, "EasyJ2me");
+    draw_logo(ui, x + 22.0f, y + 16.0f, 50.0f);
+    ui_text_bold(ui, x + 82.0f, y + 16.0f, FONT_TITLE, PAL.text, "EasyJ2me");
     char version[80];
     snprintf(version, sizeof(version), "v%s  ·  FreeJ2ME core", scene->version ? scene->version : "1.0.0");
-    ui_text(ui, x + 81.0f, y + 55.0f, 11.0f, PAL.faint, version);
-    overlay_tag(ui, x + w - 86.0f, y + 30.0f, "ABOUT");
+    ui_text(ui, x + 83.0f, y + 56.0f, FONT_CAPTION, PAL.faint, version);
+    overlay_tag_right(ui, x + w - 22.0f, y + 22.0f, "ABOUT");
 
     const char *lines_en[] = {
-        "A button-first J2ME (MIDP 2.0 / CLDC) game player for Gizlet OS.",
-        "The emulator core is FreeJ2ME (GPL-3.0); games run on the Java 8 runtime bundled with this app.",
-        "Copy .jar games into the J2ME directory (default /home/j2me) or pick another folder in the menu.",
-        "SELECT opens this menu at any time; START asks to return home; A/B confirm and go back.",
-        "The bundled Magic Bean Saga is an original demo built for this project.",
-        "Credits: FreeJ2ME by Recompile and Hex; Gizlet OS by Gizlet; UI modelled on EasyMrp."
+        "A J2ME (MIDP 2.0 / CLDC) game player for Gizlet OS, FreeJ2ME core (GPL-3.0).",
+        "Runtime: OpenJDK 8 bundled with the app; no system Java needed.",
+        "Put .jar files in /home/EasyJ2me, or pick another folder in the menu.",
+        "SELECT opens the menu, START asks to return home, A and B confirm and go back.",
+        "The bundled Bean Saga is an original demo; UI modelled on EasyMrp."
     };
     const char *lines_zh[] = {
-        "Gizlet OS 上按键优先的 J2ME（MIDP 2.0 / CLDC）游戏播放器。",
-        "模拟器核心为 FreeJ2ME（GPL-3.0）；游戏运行在本应用内置的 Java 8 运行时上。",
-        "把 .jar 游戏放入 J2ME 目录（默认 /home/j2me），或在菜单中选择其他文件夹。",
-        "SELECT 随时打开本菜单，START 询问是否返回主页，A/B 确认与返回。",
-        "内置的《豆豆大冒险》是为本项目原创的示例游戏。",
-        "致谢：FreeJ2ME 作者 Recompile 与 Hex；Gizlet OS；界面参考 EasyMrp。"
+        "Gizlet OS 上的 J2ME（MIDP 2.0 / CLDC）游戏播放器，FreeJ2ME 内核（GPL-3.0）。",
+        "运行时：应用内置 OpenJDK 8，无需系统 Java。",
+        "把 .jar 放入 /home/EasyJ2me，或在菜单中选择其他文件夹。",
+        "SELECT 打开菜单，START 询问返回主页，A/B 确认与返回。",
+        "内置《豆豆大冒险》为原创示例；界面参考 EasyMrp。"
     };
-    float ty = y + 92.0f;
-    for (int i = 0; i < 6; ++i) {
-        ui_circle(ui, x + 30.0f, ty + 9.0f, 2.4f, PAL.accent);
-        ty = ui_wrapped(ui, x + 42.0f, ty, w - 70.0f, 12.0f, PAL.muted, en ? lines_en[i] : lines_zh[i], 20.0f, false, 0.0f) + 6.0f;
+    float ty = y + 104.0f;
+    for (int i = 0; i < 5; ++i) {
+        ui_circle(ui, x + 28.0f, ty + 12.0f, 3.2f, PAL.accent);
+        ty = ui_wrapped(ui, x + 42.0f, ty, w - 66.0f, FONT_CAPTION, PAL.muted, en ? lines_en[i] : lines_zh[i], 29.0f, false, 0.0f) + 4.0f;
     }
     if (scene->runtime_ready) {
-        ui_text(ui, x + 26.0f, y + h - 58.0f, 10.5f, PAL.mint,
-                text_zh_or_en(en, "Runtime: bundled Java 8 ready", "运行时：内置 Java 8 已就绪"));
+        ui_text(ui, x + 24.0f, y + h - 66.0f, FONT_CAPTION, PAL.mint,
+                text_zh_or_en(en, "运行时：内置 Java 8 已就绪", "Runtime: bundled Java 8 ready"));
     } else {
         char broken[360];
-        snprintf(broken, sizeof(broken), "%s%s", text_zh_or_en(en, "Runtime missing: ", "运行时缺失："),
+        snprintf(broken, sizeof(broken), "%s%s", text_zh_or_en(en, "运行时缺失：", "Runtime missing: "),
                  scene->runtime_error ? scene->runtime_error : "");
-        ui_text_ellipsis(ui, x + 26.0f, y + h - 58.0f, 10.5f, PAL.rose, broken, w - 52.0f);
+        ui_text_ellipsis(ui, x + 24.0f, y + h - 66.0f, FONT_CAPTION, PAL.rose, broken, w - 48.0f);
     }
     Hint hints[] = {
         { "B", text_zh_or_en(en, "返回", "Back") },
         { "SELECT", text_zh_or_en(en, "菜单", "Menu") },
     };
-    draw_hints_centered(ui, x + w * 0.5f, y + h - 30.0f, hints, 2, 10.0f);
+    draw_hints_centered(ui, x + w * 0.5f, y + h - 36.0f, hints, 2, FONT_CAPTION);
 }
 
 static void render_overlay_about(J2meUi *ui, const UiScene *scene);
@@ -1540,32 +1543,32 @@ void ui_draw_overlay(J2meUi *ui, const UiScene *scene)
 static void render_toast(J2meUi *ui, const UiScene *scene)
 {
     if (!scene->toast || !scene->toast[0] || !scene->toast_visible) return;
-    float tw = ui_text_width(ui, 12.0f, scene->toast) + 34.0f;
-    if (tw > ui->vw - 40.0f) tw = ui->vw - 40.0f;
+    float tw = ui_text_width(ui, FONT_CAPTION, scene->toast) + 28.0f;
+    if (tw > ui->vw - 24.0f) tw = ui->vw - 24.0f;
     float x = (ui->vw - tw) * 0.5f;
-    float y = ui->vh - 92.0f;
-    ui_round_outline(ui, x, y, tw, 34.0f, 12.0f, color_rgba(255, 184, 77, 150), color_rgba(12, 25, 42, 248));
-    ui_text_ellipsis(ui, x + 17.0f, y + 8.0f, 12.0f, PAL.accent_soft, scene->toast, tw - 34.0f);
+    float y = ui->vh - 96.0f;
+    ui_round_outline(ui, x, y, tw, 42.0f, 12.0f, color_rgba(255, 184, 77, 150), color_rgba(12, 25, 42, 248));
+    ui_text_ellipsis(ui, x + 14.0f, y + 6.0f, FONT_CAPTION, PAL.accent_soft, scene->toast, tw - 28.0f);
 }
 
 void ui_draw_loading(J2meUi *ui, const UiScene *scene)
 {
     bool en = ui->english;
     fill_px(ui, 0, 0, ui->width, ui->height, color_rgba(4, 9, 17, 190));
-    float w = fminf(470.0f, ui->vw - 40.0f);
-    float h = 204.0f;
+    float w = fminf(560.0f, ui->vw - 24.0f);
+    float h = 250.0f;
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 18.0f);
     ui_round_rect(ui, x + 24.0f, y + 20.0f, 34.0f, 4.0f, 2.0f, PAL.accent);
-    ui_text_bold(ui, x + 24.0f, y + 34.0f, 24.0f, PAL.text,
+    ui_text_bold(ui, x + 24.0f, y + 32.0f, FONT_TITLE, PAL.text,
                  text_zh_or_en(en, "正在启动游戏…", "Starting game…"));
-    ui_text_ellipsis(ui, x + 25.0f, y + 79.0f, 14.0f, PAL.accent_soft,
+    ui_text_ellipsis(ui, x + 25.0f, y + 86.0f, FONT_BODY, PAL.accent_soft,
                      scene->starting_name ? scene->starting_name : "", w - 50.0f);
-    ui_text(ui, x + 25.0f, y + 110.0f, 11.5f, PAL.muted,
+    ui_text(ui, x + 25.0f, y + 128.0f, FONT_CAPTION, PAL.muted,
             text_zh_or_en(en, "正在启动内置 Java 运行时…", "Starting the bundled Java runtime…"));
     float bar_w = w - 50.0f;
-    ui_round_rect(ui, x + 25.0f, y + 148.0f, bar_w, 7.0f, 3.5f, color_rgba(27, 48, 73, 255));
-    ui_round_rect(ui, x + 25.0f, y + 148.0f, bar_w * 0.68f, 7.0f, 3.5f, PAL.accent);
+    ui_round_rect(ui, x + 25.0f, y + 180.0f, bar_w, 7.0f, 3.5f, color_rgba(27, 48, 73, 255));
+    ui_round_rect(ui, x + 25.0f, y + 180.0f, bar_w * 0.68f, 7.0f, 3.5f, PAL.accent);
 }
 
 void ui_draw_library(J2meUi *ui, const UiScene *scene)
