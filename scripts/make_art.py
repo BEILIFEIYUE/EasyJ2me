@@ -67,39 +67,14 @@ def round_rect(draw: ImageDraw.ImageDraw, box, radius, fill=None, outline=None, 
 
 
 def make_icon() -> Image.Image:
-    """Full-bleed amber tile: dark J2ME phone with a mint play badge."""
-    size = 1024
-    top, bottom = (255, 189, 96), (238, 142, 40)
-    column = Image.new("RGB", (1, size))
-    for y in range(size):
-        t = y / (size - 1)
-        column.putpixel((0, y), (int(top[0] + (bottom[0] - top[0]) * t),
-                                 int(top[1] + (bottom[1] - top[1]) * t),
-                                 int(top[2] + (bottom[2] - top[2]) * t)))
-    img = column.resize((size, size), Image.BILINEAR)
-    d = ImageDraw.Draw(img)
-    # Phone body.
-    pw, ph = int(size * 0.40), int(size * 0.66)
-    px, py = (size - pw) // 2, int(size * 0.14)
-    round_rect(d, (px, py, px + pw, py + ph), int(size * 0.08), fill=NAVY)
-    round_rect(d, (px + int(pw * 0.14), py + int(ph * 0.10), px + int(pw * 0.86), py + int(ph * 0.44)), int(size * 0.03), fill=(255, 224, 153))
-    f = font(int(size * 0.105), bold=True)
-    text = "J2ME"
-    tb = d.textbbox((0, 0), text, font=f)
-    d.text((px + pw / 2 - (tb[2] - tb[0]) / 2 - tb[0], py + ph * 0.10 + (ph * 0.34 - (tb[3] - tb[1])) / 2 - tb[1]), text, font=f, fill=NAVY)
-    # Keypad dots.
-    r = int(size * 0.026)
-    for row in range(3):
-        for col in range(4):
-            cx = px + pw * (0.22 + 0.187 * col)
-            cy = py + ph * (0.58 + 0.115 * row)
-            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(255, 224, 153))
-    # Mint play badge with a dark triangle.
-    bx, by, br = int(size * 0.78), int(size * 0.76), int(size * 0.115)
-    d.ellipse((bx - br, by - br, bx + br, by + br), fill=MINT, outline=NAVY, width=int(size * 0.012))
-    tri = int(br * 0.42)
-    d.polygon([(bx - tri * 0.6, by - tri), (bx - tri * 0.6, by + tri), (bx + tri * 1.0, by)], fill=NAVY)
-    return img
+    """EasyMrp-style tile: J2ME phone glyph above, "EasyJ2me" beneath.
+
+    The design (rounded tile, dark glyph block, ink-coloured wordmark) lives in
+    scripts/icon_design.py; the tile colour is the J2ME Loader launcher colour.
+    """
+    import icon_design
+
+    return icon_design.build()
 
 
 def make_cover() -> Image.Image:
@@ -115,7 +90,7 @@ def make_cover() -> Image.Image:
             d.point((gx, gy), fill=(60, 86, 120))
     glow = Image.new("RGB", (w, h), NAVY)
     gd = ImageDraw.Draw(glow)
-    gd.ellipse((w - 760, -420, w + 220, 420), fill=(96, 60, 24))
+    gd.ellipse((w - 760, -420, w + 220, 420), fill=(74, 82, 148))
     gd.ellipse((-300, h - 500, 420, h + 300), fill=(18, 60, 52))
     cover = Image.blend(cover, glow, 0.35)
     d = ImageDraw.Draw(cover)
@@ -132,7 +107,7 @@ def make_cover() -> Image.Image:
     game = panel
     gx = w - gw - 56
     gy = (h - gh) // 2
-    round_rect(d, (gx - 18, gy - 18, gx + gw + 18, gy + gh + 18), 38, fill=(26, 44, 70), outline=AMBER, width=6)
+    round_rect(d, (gx - 18, gy - 18, gx + gw + 18, gy + gh + 18), 38, fill=(26, 44, 70), outline=(0x52, 0x5A, 0xA0), width=6)
     cover.paste(game, (gx, gy))
 
     # Left copy column.

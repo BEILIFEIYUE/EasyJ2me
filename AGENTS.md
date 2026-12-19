@@ -86,6 +86,8 @@ lives in the writable save directory: `/home/j2me` if it exists and is writable,
   (`runtime/easyj2me-host.jar`, `runtime/j2me-cli.jar`) and `runtime/jre.tar.gz` (OpenJDK 8 from
   `.tools/jre8-aarch64/*`, override with `EASYJ2ME_JRE8`), and writes
   `dist/dev.easyj2me-<version>-aarch64-unknown-linux-gnu-lite.gzl` (~33 MiB).
+- Icon: `scripts/icon_design.py` (EasyMrp-style layout: J2ME phone glyph + "EasyJ2me" wordmark,
+  rounded tile in the J2ME Loader launcher colour #525AA0); `scripts/make_art.py` reuses it.
 - `scripts/trim_jre.py` trims the bundled JRE (no fonts, splash/management/JFR/Nashorn, no
   AWT/sound native libs; full `rt.jar` and HotSpot kept): 106.3 -> 93.0 MiB unpacked, 40.2 -> 32.7 MiB
   compressed.  If a game needs something removed, package with `EASYJ2ME_FULL_JRE=1`.
