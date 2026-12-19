@@ -214,12 +214,22 @@ static void test_library_navigation_and_prompts(void)
     logic_handle_button(&logic, PAD_DPAD_LEFT, true, &fx);
     logic_handle_button(&logic, PAD_DPAD_LEFT, false, &fx);
     CHECK(s.mode == (mode_before + DISPLAY_MODE_COUNT - 1) % DISPLAY_MODE_COUNT, "left cycles the display mode backwards");
-    /* mode (1) -> orientation (2) -> frame rate (3): two more downs. */
+    /* mode (1) -> screen size (2) -> orientation (3) -> frame rate (4). */
+    logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
+    logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
+    CHECK(logic.display_focus == 2 && logic.settings->screen_size == SCREEN_SIZE_240X320,
+          "display screen-size row is reachable and defaults to 240x320");
+    int size_before = s.screen_size;
+    logic_handle_button(&logic, PAD_DPAD_RIGHT, true, &fx);
+    logic_handle_button(&logic, PAD_DPAD_RIGHT, false, &fx);
+    CHECK(s.screen_size == (size_before + 1) % SCREEN_SIZE_CHOICE_COUNT, "right cycles the screen size");
+    CHECK(settings_screen_width(s.screen_size) == 320 && settings_screen_height(s.screen_size) == 240,
+          "second screen-size preset is 320x240");
     for (int i = 0; i < 2; ++i) {
         logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
         logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
     }
-    CHECK(logic.display_focus == 3, "display frame rate row is reachable");
+    CHECK(logic.display_focus == 4, "display frame rate row is reachable");
     int fps_before = s.frame_rate;
     logic_handle_button(&logic, PAD_A, true, &fx);
     logic_handle_button(&logic, PAD_A, false, &fx);

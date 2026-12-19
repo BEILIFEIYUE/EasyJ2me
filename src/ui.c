@@ -1001,7 +1001,8 @@ static const char *display_field_description(int field, bool en)
 {
     if (field == 0) return en ? "Vertical placement of the phone screen" : "手机画面在屏幕上的垂直位置";
     if (field == 1) return en ? "Fit keeps aspect; integers never overflow" : "自适应保持比例；整数缩放不超出屏幕";
-    if (field == 2) return en ? "Rotate the original phone picture" : "旋转原始手机画面";
+    if (field == 2) return en ? "Emulated phone screen size (next launch)" : "模拟手机屏幕分辨率（下次启动游戏生效）";
+    if (field == 3) return en ? "Rotate the original phone picture" : "旋转原始手机画面";
     return en ? "Cap frame rate; Auto follows the game" : "限制画面帧率；自动则跟随游戏";
 }
 
@@ -1018,11 +1019,9 @@ static void render_overlay_display(J2meUi *ui, const UiScene *scene)
     ui_text_bold(ui, x + 22.0f, y + 26.0f, FONT_TITLE, PAL.text,
                  text_zh_or_en(en, "显示设置", "Display settings"));
     overlay_tag_right(ui, x + w - 22.0f, y + 28.0f, "DISPLAY");
-    ui_text(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted,
-            text_zh_or_en(en, "更改立即生效并自动保存", "Changes apply and save instantly"));
 
     float rx = x + 20.0f, rw = w - 40.0f;
-    float rows_y = y + 90.0f, row_h = 64.0f, gap = 4.0f;
+    float rows_y = y + 80.0f, row_h = 56.0f, gap = 4.0f;
     for (int field = 0; field < DISPLAY_FIELD_COUNT; ++field) {
         float ry = rows_y + field * (row_h + gap);
         bool selected = logic->display_focus == field;
@@ -1030,20 +1029,21 @@ static void render_overlay_display(J2meUi *ui, const UiScene *scene)
         SDL_Color border = selected ? color_rgba(255, 184, 77, 190) : color_rgba(44, 67, 97, 220);
         ui_round_outline(ui, rx, ry, rw, row_h, 12.0f, border, bg);
         if (selected) ui_round_rect(ui, rx, ry + 12.0f, 4.0f, row_h - 24.0f, 2.0f, PAL.accent);
-        static const char *field_en[] = { "Position", "Mode", "Orientation", "Frame rate" };
-        static const char *field_zh[] = { "显示位置", "显示方式", "显示方向", "帧率" };
+        static const char *field_en[] = { "Position", "Mode", "Screen size", "Orientation", "Frame rate" };
+        static const char *field_zh[] = { "显示位置", "显示方式", "屏幕尺寸", "显示方向", "帧率" };
         const char *value = field == 0 ? settings_position_label(settings->position, en) :
                             field == 1 ? settings_mode_label(settings->mode, en) :
-                            field == 2 ? settings_orientation_label(settings->orientation, en) :
+                            field == 2 ? settings_screen_size_label(settings->screen_size) :
+                            field == 3 ? settings_orientation_label(settings->orientation, en) :
                                          settings_frame_rate_label(settings->frame_rate, en);
         float vw = ui_text_width(ui, FONT_BODY, value);
         float group_x = rx + rw - 16.0f - (vw + 46.0f);
-        ui_text_bold(ui, rx + 16.0f, ry + 4.0f, FONT_BODY, PAL.text, en ? field_en[field] : field_zh[field]);
-        ui_text_ellipsis(ui, rx + 16.0f, ry + 36.0f, FONT_CAPTION, selected ? PAL.muted : PAL.faint,
+        ui_text_bold(ui, rx + 16.0f, ry + 1.0f, FONT_BODY, PAL.text, en ? field_en[field] : field_zh[field]);
+        ui_text_ellipsis(ui, rx + 16.0f, ry + 27.0f, FONT_CAPTION, selected ? PAL.muted : PAL.faint,
                          display_field_description(field, en), group_x - rx - 24.0f);
-        ui_text(ui, group_x, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, "<");
-        ui_text(ui, group_x + 20.0f, ry + 14.0f, FONT_BODY, selected ? PAL.accent_soft : PAL.muted, value);
-        ui_text_right(ui, rx + rw - 16.0f, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, ">");
+        ui_text(ui, group_x, ry + 4.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, "<");
+        ui_text(ui, group_x + 20.0f, ry + 9.0f, FONT_BODY, selected ? PAL.accent_soft : PAL.muted, value);
+        ui_text_right(ui, rx + rw - 16.0f, ry + 4.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, ">");
     }
 
     int sw = scene->lcd_scale_w > 0 ? scene->lcd_scale_w : ui->width;
@@ -1061,7 +1061,7 @@ static void render_overlay_display(J2meUi *ui, const UiScene *scene)
                  en ? "Current output: %d × %d · %s" : "当前输出：%d × %d · %s",
                  view.rotated_width, view.rotated_height, settings_mode_label(settings->mode, en));
     }
-    ui_text_ellipsis(ui, x + 24.0f, y + h - 88.0f, FONT_CAPTION, PAL.mint, summary, w - 48.0f);
+    ui_text_ellipsis(ui, x + 24.0f, y + h - 84.0f, FONT_CAPTION, PAL.mint, summary, w - 48.0f);
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
         { "左右 / A", text_zh_or_en(en, "更改", "Change") },

@@ -645,6 +645,71 @@ void host_log_tail(char *out, size_t out_size)
     while (o > 0 && (out[o - 1] == ' ' || out[o - 1] == '\t')) out[--o] = '\0';
 }
 
+/* Looks for EASYJ2ME {"ok":false,...,"error":"..."} in the log and decodes
+ * that error text.  Returns true when such a status line is present.  Used
+ * while the game is running: a MIDlet crash is reported through the status
+ * line but the Java process stays alive (its main thread sleeps), which would
+ * otherwise leave the screen frozen on the last frame. */
+bool host_status_error(char *out, size_t out_size)
+{
+    if (!out || out_size == 0) return false;
+    out[0] = '\0';
+    char path[1300];
+    snprintf(path, sizeof(path), "%s/host.log", g_host.media_dir);
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    if (size < 0) size = 0;
+    long start = size > 65536 ? size - 65536 : 0;
+    fseek(f, start, SEEK_SET);
+    size_t cap = (size_t)(size - start) + 1;
+    char *buf = (char *)malloc(cap);
+    if (!buf) { fclose(f); return false; }
+    size_t n = fread(buf, 1, cap - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+
+    char *status = strstr(buf, "EASYJ2ME {");
+    while (status) {
+        char *next = strstr(status + 1, "EASYJ2ME {");
+        if (!next) break;
+        status = next;
+    }
+    char *ep = status ? strstr(status, "\"error\":\"") : NULL;
+    if (!status || !ep || !strstr(status, "\"ok\":false")) { free(buf); return false; }
+    const char *q = ep + 9;
+    size_t o = 0;
+    while (*q && *q != '"' && o + 8 < out_size) {
+        if (*q == '\\' && q[1]) {
+            ++q;
+            char c = *q++;
+            if (c == 'n') c = '\n';
+            else if (c == 'r') c = '\r';
+            else if (c == 't') c = '\t';
+            else if (c == 'u' && q[0] && q[1] && q[2] && q[3]) {
+                unsigned int cp = hex4(q);
+                q += 4;
+                if (cp >= 0xD800 && cp <= 0xDBFF && q[0] == '\\' && q[1] == 'u') {
+                    unsigned int low = hex4(q + 2);
+                    if (low >= 0xDC00 && low <= 0xDFFF) {
+                        cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                        q += 6;
+                    }
+                }
+                append_utf8_cp(out, out_size, &o, cp);
+                continue;
+            }
+            out[o++] = c;
+        } else {
+            out[o++] = *q++;
+        }
+    }
+    out[o] = '\0';
+    free(buf);
+    return o > 0;
+}
+
 void host_stop(void)
 {
     host_running();
@@ -755,7 +820,7 @@ void host_lcd_size(int *lcd_width, int *lcd_height)
     if (n <= 0) return;
     text[n] = '\0';
     int w = 0, h = 0;
-    if (sscanf(text, "%d %d", &w, &h) == 2 && w > 0 && h > 0 && w <= HOST_LCD_WIDTH && h <= HOST_LCD_HEIGHT) {
+    if (sscanf(text, "%d %d", &w, &h) == 2 && w > 0 && h > 0 && w <= HOST_LCD_MAX_WIDTH && h <= HOST_LCD_MAX_HEIGHT) {
         g_host.lcd_width = w;
         g_host.lcd_height = h;
     }
@@ -783,9 +848,15 @@ bool host_take_frame(uint16_t *out, int *lcd_width, int *lcd_height)
     if (easy_read(g_host.seq_fd, &seq, 1) != 1) return false;
     if ((int)seq == g_host.last_seq) return false;
     g_host.last_seq = (int)seq;
+    /* The LCD size is chosen per emulated phone (320x240, 240x320, ...), so the
+     * frame file is w*h little-endian RGB565 with w from frame.size.  The Java
+     * host writes frame.size BEFORE bumping frame.seq, so the two always agree. */
+    host_lcd_size(lcd_width, lcd_height);
+    int w = g_host.lcd_width, h = g_host.lcd_height;
+    size_t want = (size_t)w * (size_t)h * 2;
+    if (w <= 0 || h <= 0 || w > HOST_LCD_MAX_WIDTH || h > HOST_LCD_MAX_HEIGHT) return false;
     if (easy_seek(g_host.frame_fd, 0, 0) != 0) return false;
     unsigned char *bytes = (unsigned char *)out;
-    size_t want = (size_t)HOST_LCD_WIDTH * HOST_LCD_HEIGHT * 2;
     size_t got = 0;
     while (got < want) {
         ssize_t n = easy_read(g_host.frame_fd, bytes + got, (int)(want - got));
@@ -793,11 +864,8 @@ bool host_take_frame(uint16_t *out, int *lcd_width, int *lcd_height)
         got += (size_t)n;
     }
     if (got < want) return false;
-    /* The frame file is 240x320 little-endian RGB565; the MIDlet's real LCD size
-     * (which can be smaller) is published in frame.size. */
-    host_lcd_size(lcd_width, lcd_height);
-    if (lcd_width) *lcd_width = g_host.lcd_width;
-    if (lcd_height) *lcd_height = g_host.lcd_height;
+    if (lcd_width) *lcd_width = w;
+    if (lcd_height) *lcd_height = h;
     return true;
 }
 

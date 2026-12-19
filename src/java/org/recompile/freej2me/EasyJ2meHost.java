@@ -133,7 +133,7 @@ public class EasyJ2meHost
 			// "rws" flushes every write to disk so the native side never sees a
 			// stale frame.
 			frameFile = new RandomAccessFile(new File(dataDir, "frame.raw"), "rws");
-			int frameBytes = CANVAS_WIDTH * CANVAS_HEIGHT * 2;
+			int frameBytes = lcdWidth * lcdHeight * 2;
 			frameFile.setLength(frameBytes);
 			frameFile.seek(0);
 			frameFile.write(new byte[frameBytes]);
@@ -370,13 +370,16 @@ public class EasyJ2meHost
 			java.awt.image.BufferedImage image = Mobile.getPlatform().getCanvasRaster();
 			int w = image.getWidth();
 			int h = image.getHeight();
+			if (w <= 0 || h <= 0 || w > 800 || h > 800) return;
 			int[] line = new int[w];
-			byte[] rows = new byte[CANVAS_WIDTH * CANVAS_HEIGHT * 2];
-			for (int y = 0; y < h && y < CANVAS_HEIGHT; y++)
+			// The frame is w*h RGB565 with stride w: the emulated phone screen can
+			// be 320x240, 176x220, ... as well as the 240x320 default.
+			byte[] rows = new byte[w * h * 2];
+			for (int y = 0; y < h; y++)
 			{
 				image.getRGB(0, y, w, 1, line, 0, w);
-				int o = y * CANVAS_WIDTH * 2;
-				for (int x = 0; x < w && x < CANVAS_WIDTH; x++)
+				int o = y * w * 2;
+				for (int x = 0; x < w; x++)
 				{
 					int pixel = line[x];
 					int r = (pixel >> 16) & 0xFF;
@@ -387,14 +390,8 @@ public class EasyJ2meHost
 					rows[o++] = (byte)((rgb565 >> 8) & 0xFF);
 				}
 			}
-			synchronized (frameLock)
-			{
-				frameFile.seek(0);
-				frameFile.write(rows);
-				sequence = (sequence + 1) & 0xFF;
-				seqFile.seek(0);
-				seqFile.write(sequence);
-			}
+			// Publish the size BEFORE bumping frame.seq so the native side always
+			// reads the frame with the same dimensions the Java side just wrote.
 			long now = System.currentTimeMillis();
 			if (sizePending || now - lastSizeWrite >= 200)
 			{
@@ -404,6 +401,14 @@ public class EasyJ2meHost
 				size.setLength(0);
 				size.write(("" + w + " " + h).getBytes(Charset.forName("US-ASCII")));
 				size.close();
+			}
+			synchronized (frameLock)
+			{
+				frameFile.seek(0);
+				frameFile.write(rows);
+				sequence = (sequence + 1) & 0xFF;
+				seqFile.seek(0);
+				seqFile.write(sequence);
 			}
 		}
 		catch (Throwable t) { }

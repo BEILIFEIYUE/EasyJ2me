@@ -25,8 +25,10 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.2.6"
+#define EASYJ2ME_VERSION "1.2.7"
 #define MAX_PATH_LEN 1024
+#define LCD_MAX_WIDTH 800
+#define LCD_MAX_HEIGHT 800
 #define FAVORITES_MAX 16384
 /* 8-way pad synthesis: the D-pad and the left stick are merged into one
  * logical 8-way direction set for the MIDlet (J2ME itself only has 4-way key
@@ -84,6 +86,7 @@ typedef struct App {
     bool host_status_ok;
     char host_error[512];
     Uint64 host_start_ms;
+    Uint64 host_status_check_ms;
     char host_media_dir[MAX_PATH_LEN];
     HostStatus host_status;
 
@@ -94,7 +97,7 @@ typedef struct App {
     bool about_overlay;
     char runtime_error[512];
 
-    uint16_t lcd_pixels[HOST_LCD_WIDTH * HOST_LCD_HEIGHT];
+    uint16_t lcd_pixels[LCD_MAX_WIDTH * LCD_MAX_HEIGHT];
     int lcd_width;
     int lcd_height;
     bool frame_dirty;
@@ -728,8 +731,8 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     snprintf(paths.media_dir, sizeof(paths.media_dir), "%s", media);
     snprintf(paths.work_dir, sizeof(paths.work_dir), "%s", app->data_root);
     snprintf(paths.jar_path, sizeof(paths.jar_path), "%s", jar_arg);
-    paths.lcd_width = HOST_LCD_WIDTH;
-    paths.lcd_height = HOST_LCD_HEIGHT;
+    paths.lcd_width = settings_screen_width(app->settings.screen_size);
+    paths.lcd_height = settings_screen_height(app->settings.screen_size);
 
     HostStatus status;
     memset(&status, 0, sizeof(status));
@@ -741,8 +744,8 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     app->host_started = true;
     app->host_start_ms = SDL_GetTicks64();
     memset(app->lcd_pixels, 0, sizeof(app->lcd_pixels));
-    app->lcd_width = HOST_LCD_WIDTH;
-    app->lcd_height = HOST_LCD_HEIGHT;
+    app->lcd_width = paths.lcd_width;
+    app->lcd_height = paths.lcd_height;
     app->frame_dirty = true;
     return true;
 }
@@ -754,8 +757,8 @@ static void app_finish_game_exit(App *app, const char *toast, Uint32 toast_ms)
     host_clear_all(app);
     memset(app->source_down, 0, sizeof(app->source_down));
     memset(app->source_key, 0, sizeof(app->source_key));
-    app->lcd_width = HOST_LCD_WIDTH;
-    app->lcd_height = HOST_LCD_HEIGHT;
+    app->lcd_width = settings_screen_width(app->settings.screen_size);
+    app->lcd_height = settings_screen_height(app->settings.screen_size);
     app->frame_dirty = false;
     app->dirty = true;
     if (toast && *toast) app_set_toast(app, toast, toast_ms);
@@ -772,6 +775,25 @@ static bool host_session_files_ready(void)
     if (!file_exists(path)) return false;
     snprintf(path, sizeof(path), "%s/input.bin", dir);
     return file_exists(path);
+}
+
+/* Keeps the streaming texture in step with the emulated LCD (the screen size
+ * is a setting, so it is not always 240x320).  Call it when a frame arrives. */
+static void app_update_lcd_texture(App *app)
+{
+    if (!app->lcd_texture) { app->frame_dirty = false; return; }
+    int tw = 0, th = 0;
+    SDL_QueryTexture(app->lcd_texture, NULL, NULL, &tw, &th);
+    if (tw != app->lcd_width || th != app->lcd_height) {
+        SDL_Texture *fresh = SDL_CreateTexture(app->renderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING,
+                                               app->lcd_width, app->lcd_height);
+        if (fresh) {
+            SDL_DestroyTexture(app->lcd_texture);
+            app->lcd_texture = fresh;
+        }
+    }
+    SDL_UpdateTexture(app->lcd_texture, NULL, app->lcd_pixels, app->lcd_width * 2);
+    app->frame_dirty = false;
 }
 
 static void app_take_frame(App *app)
@@ -1535,10 +1557,7 @@ static void render_scene(App *app)
     scene.lcd_center_x = (int)lroundf(view.center_x + offset_x);
     scene.lcd_center_y = (int)lroundf(view.center_y + offset_y);
 
-    if (app->frame_dirty && app->lcd_texture) {
-        SDL_UpdateTexture(app->lcd_texture, NULL, app->lcd_pixels, HOST_LCD_WIDTH * 2);
-        app->frame_dirty = false;
-    }
+    if (app->frame_dirty) app_update_lcd_texture(app);
 
     ui_draw_scene(ui, &scene);
     SDL_RenderPresent(app->renderer);
@@ -1686,10 +1705,7 @@ static void capture_game_pump(App *app, int frames, unsigned char *raw_copy)
         host_pump_audio();
         app_take_frame(app);
         if (raw_copy) memcpy(raw_copy, app->lcd_pixels, sizeof(app->lcd_pixels));
-        if (app->frame_dirty && app->lcd_texture) {
-            SDL_UpdateTexture(app->lcd_texture, NULL, app->lcd_pixels, HOST_LCD_WIDTH * 2);
-            app->frame_dirty = false;
-        }
+        if (app->frame_dirty) app_update_lcd_texture(app);
         easy_sleep_ms(16);
     }
 }
@@ -1711,10 +1727,7 @@ static void capture_game_script(App *app, const char *keys)
         }
         host_pump_audio();
         app_take_frame(app);
-        if (app->frame_dirty && app->lcd_texture) {
-            SDL_UpdateTexture(app->lcd_texture, NULL, app->lcd_pixels, HOST_LCD_WIDTH * 2);
-            app->frame_dirty = false;
-        }
+        if (app->frame_dirty) app_update_lcd_texture(app);
         easy_sleep_ms(16);
     }
     (void)ready;
@@ -1826,6 +1839,23 @@ static void app_tick_maintenance(App *app)
         }
         app_take_frame(app);
         host_pump_audio();
+        /* A MIDlet that throws is reported as {"ok":false,"error":...} but the
+         * Java process keeps running (its main thread sleeps), so the screen
+         * would freeze on the last frame.  Poll the status a couple of times
+         * a second and turn such a failure into a visible message. */
+        Uint64 now = SDL_GetTicks64();
+        if (now - app->host_status_check_ms >= 400) {
+            app->host_status_check_ms = now;
+            char err[380];
+            if (host_status_error(err, sizeof(err))) {
+                char message[720];
+                snprintf(message, sizeof(message), tr(app->english, "%s 运行出错：%s", "%s stopped with an error: %s"),
+                         app->starting_name[0] ? app->starting_name : "J2ME", err);
+                app_copy_host_log(app);
+                app_finish_game_exit(app, message, 15000);
+                return;
+            }
+        }
     }
 }
 
@@ -1848,6 +1878,7 @@ int main(int argc, char *argv[])
     settings_defaults(&app.settings);
 
     int requested_width = 0, requested_height = 0;
+    int lcd_override_w = 0, lcd_override_h = 0;
     const char *save_dir_arg = NULL;
     const char *data_dir_arg = NULL;
     const char *lang = getenv("GIZLET_LANG");
@@ -1862,7 +1893,12 @@ int main(int argc, char *argv[])
 
     for (int i = 1; i < argc; ++i) {
         const char *arg = argv[i];
-        if (strcmp(arg, "--size") == 0 && i + 1 < argc) {
+        if (strcmp(arg, "--lcd") == 0 && i + 1 < argc) {
+            if (!parse_size(argv[++i], &lcd_override_w, &lcd_override_h)) {
+                fprintf(stderr, "Invalid --lcd (expected WIDTHxHEIGHT)\n");
+                return 2;
+            }
+        } else if (strcmp(arg, "--size") == 0 && i + 1 < argc) {
             if (!parse_size(argv[++i], &requested_width, &requested_height)) {
                 fprintf(stderr, "Invalid --size (expected WIDTHxHEIGHT)\n");
                 return 2;
@@ -1898,7 +1934,7 @@ int main(int argc, char *argv[])
             return 0;
         } else if (strcmp(arg, "--help") == 0) {
             printf("EasyJ2me %s\n", EASYJ2ME_VERSION);
-            printf("Usage: easy-j2me [--size WxH] [--root JAR_DIR] [--data-dir DIR] [--save-dir DIR]\n");
+            printf("Usage: easy-j2me [--size WxH] [--lcd WxH] [--root JAR_DIR] [--data-dir DIR] [--save-dir DIR]\n");
             printf("                  [--lang zh|en] [--font TTF] [--swap-ab|--no-swap-ab] [--version]\n");
             printf("       easy-j2me --capture-dir DIR --scenario library|menu|display|phone|mapping|picker|directory|about|home|game [--keys F,LRUD0-9]\n");
             return 0;
@@ -1912,6 +1948,16 @@ int main(int argc, char *argv[])
 
     app_initialize_paths(&app, save_dir_arg);
     if (!fresh_settings) settings_load(&app.settings, app.settings_path);
+    if (lcd_override_w > 0 && lcd_override_h > 0) {
+        for (int i = 0; i < SCREEN_SIZE_CHOICE_COUNT; ++i) {
+            if (settings_screen_width(i) == lcd_override_w && settings_screen_height(i) == lcd_override_h) {
+                app.settings.screen_size = i;
+                break;
+            }
+        }
+    }
+    app.lcd_width = settings_screen_width(app.settings.screen_size);
+    app.lcd_height = settings_screen_height(app.settings.screen_size);
     app_resolve_data_root(&app, data_dir_arg, force_default_dir);
     app_check_runtime(&app);
     app.frame_cap = settings_frame_cap(app.settings.frame_rate);
@@ -1970,12 +2016,12 @@ int main(int argc, char *argv[])
         return 1;
     }
     app.lcd_texture = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING,
-                                        HOST_LCD_WIDTH, HOST_LCD_HEIGHT);
+                                        app.lcd_width, app.lcd_height);
     if (!app.lcd_texture) {
         fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
         return 1;
     }
-    SDL_UpdateTexture(app.lcd_texture, NULL, app.lcd_pixels, HOST_LCD_WIDTH * 2);
+    SDL_UpdateTexture(app.lcd_texture, NULL, app.lcd_pixels, app.lcd_width * 2);
     app.ui.renderer = app.renderer;
     app.ui.english = app.english;
     if (!ui_load_font(&app.ui, app.app_dir)) {

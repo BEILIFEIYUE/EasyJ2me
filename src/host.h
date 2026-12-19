@@ -35,6 +35,8 @@
 #define HOST_LINE_MAX 2048
 #define HOST_LCD_WIDTH 240
 #define HOST_LCD_HEIGHT 320
+#define HOST_LCD_MAX_WIDTH 800
+#define HOST_LCD_MAX_HEIGHT 800
 #define HOST_AUDIO_RATE 22050
 
 typedef struct HostPaths {
@@ -65,6 +67,9 @@ bool host_running(void);
 
 /* Tail of the Java host log for error reporting (single line). */
 void host_log_tail(char *out, size_t out_size);
+
+/* True when host.log holds an ok:false status; copies its decoded error text. */
+bool host_status_error(char *out, size_t out_size);
 void host_poll_status(HostStatus *status);
 bool host_wait_output(int timeout_ms);
 bool host_send_key(int keycode, bool press);

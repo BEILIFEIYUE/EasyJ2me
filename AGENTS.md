@@ -72,7 +72,9 @@ default lives at `/home/EasyJ2me` (created when missing and used if writable), e
 - `audio.pcm` — signed 16-bit LE stereo PCM at 22 050 Hz; SDL's audio callback reads it and applies
   the user volume.
 - **Readiness:** the native side treats `frame.raw` + `input.bin` existing as "host started" and
-  draws immediately.  Never poll the stdout pipe in a blocking way inside the frame loop: on
+  draws immediately.  While running, it polls host.log every 400 ms for `{"ok":false,"error":...}`
+  (a MIDlet crash leaves the Java process alive) and turns it into a `"<game> 运行出错：..."` toast.
+  frame.raw is w*h RGB565 (not fixed 240x320).  Never poll the stdout pipe in a blocking way inside the frame loop: on
   Windows an empty pipe blocks `read`/`PeekNamedPipe`, which used to hang the preview.  The pipe is
   only used to drain startup diagnostics; `host_poll_status` must stay non-blocking.
 
@@ -111,6 +113,13 @@ only).
   reads `store/icon.png` for the cover/preview sizes and `draw_logo()` in `ui.c` draws the same mark.
   `scripts/normalize_icon.py` flattened an earlier rounded-corner source; `scripts/icon_design.py` is only
   the old fallback when no `store/icon.png` exists.
+- Emulated screen size: `Settings.screen_size` (a `ScreenSizePreset`, default 240x320) is a row in
+  Display settings.  `host_launch()` passes its width/height in start.txt, the Java host builds
+  `MobilePlatform(w,h)` and `writeFrame()` uses the raster's real `w x h` (stride w) and writes
+  `frame.size` BEFORE bumping `frame.seq`; the native `host_take_frame()` reads `w*h*2` bytes and
+  `app_update_lcd_texture()` recreates the RGB565 texture when the size differs (buffer is
+  `LCD_MAX_WIDTH x LCD_MAX_HEIGHT` = 800x800).  A size change applies on the next game launch.
+  Preview/capture: `--lcd 320x240` selects a preset.
 - UI type: `logic.h` defines `FONT_CAPTION=24`, `FONT_BODY=26`, `FONT_TITLE=34`,
   `FONT_HEADER=40`; `ui_text`/`ui_text_width` enforce the 24 px floor at 640x480 and the layouts
   are sized for it (library rows 60 px, two-line hint footer, full-height 608 px overlays).

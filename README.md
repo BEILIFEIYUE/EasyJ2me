@@ -133,3 +133,13 @@ non-ASCII game file names do not depend on the JVM's filename charset.
 - Bundled Java runtime: Eclipse Temurin / OpenJDK 8 aarch64 (GPL-2.0 with the Classpath Exception,
   `licenses/LICENSE`, `licenses/THIRD_PARTY_README`).
 - UI font: GizletSans subset bundled for fallback, see `assets/fonts/NOTICE.txt`.
+
+
+## Emulated phone screen size
+
+Display settings has a **Screen size** row with common J2ME resolutions (240x320 default, 320x240,
+176x220, 176x208, 128x160, 128x128, 208x208, 240x400, 352x416, 360x640, 640x360, 480x800, 800x480).
+The chosen size is sent to the Java host in start.txt and is used for the whole frame pipeline:
+`frame.raw` is `w*h` RGB565 with stride `w`, `frame.size` is written before `frame.seq` is bumped, and
+the native LCD texture is recreated when the size changes.  The setting applies to the next game
+launch.  `--lcd WxH` on the preview command line selects a preset directly (for captures/tests).

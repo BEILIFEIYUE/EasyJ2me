@@ -24,7 +24,25 @@ typedef enum DisplayMode {
     DISPLAY_MODE_COUNT = 8
 } DisplayMode;
 
-#define DISPLAY_FIELD_COUNT 4
+/* Emulated phone screen sizes (width x height) offered in Display settings. */
+typedef enum ScreenSizePreset {
+    SCREEN_SIZE_240X320 = 0,
+    SCREEN_SIZE_320X240,
+    SCREEN_SIZE_176X220,
+    SCREEN_SIZE_176X208,
+    SCREEN_SIZE_128X160,
+    SCREEN_SIZE_128X128,
+    SCREEN_SIZE_208X208,
+    SCREEN_SIZE_240X400,
+    SCREEN_SIZE_352X416,
+    SCREEN_SIZE_360X640,
+    SCREEN_SIZE_640X360,
+    SCREEN_SIZE_480X800,
+    SCREEN_SIZE_800X480,
+    SCREEN_SIZE_CHOICE_COUNT
+} ScreenSizePreset;
+
+#define DISPLAY_FIELD_COUNT 5
 
 typedef enum DisplayOrientation {
     DISPLAY_ORIENTATION_0 = 0,
@@ -122,6 +140,7 @@ typedef enum PadButton {
 typedef struct Settings {
     int position;
     int mode;
+    int screen_size;      /* ScreenSizePreset */
     int orientation;
     int sort_mode;
     int frame_rate;
@@ -138,6 +157,9 @@ void settings_defaults(Settings *settings);
 bool settings_valid_position(int value);
 bool settings_valid_mode(int value);
 bool settings_valid_orientation(int value);
+bool settings_valid_screen_size(int value);
+int settings_screen_width(int value);
+int settings_screen_height(int value);
 bool settings_valid_sort_mode(int value);
 bool settings_valid_frame_rate(int value);
 bool settings_valid_phone(int value);
@@ -149,6 +171,7 @@ bool settings_load(Settings *settings, const char *path);
 bool settings_save(const Settings *settings, const char *path);
 void settings_reset_mappings(Settings *settings);
 
+const char *settings_screen_size_label(int value);
 const char *settings_position_label(int value, bool english);
 const char *settings_mode_label(int value, bool english);
 const char *settings_orientation_label(int value, bool english);
