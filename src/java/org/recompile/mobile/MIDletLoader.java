@@ -144,7 +144,7 @@ public class MIDletLoader extends URLClassLoader
 			System.out.println("Problem Constructing " + name + " class: " +className);
 			System.out.println("Reason: "+e);
 			e.printStackTrace();
-			failure = "MIDlet construction failed: " + e;
+			failure = "MIDlet construction failed: " + describeFailure(e);
 			return;
 		}
 
@@ -184,8 +184,31 @@ public class MIDletLoader extends URLClassLoader
 		catch (Throwable e)
 		{
 			e.printStackTrace();
-			failure = "startApp failed: " + e;
+			failure = "startApp failed: " + describeFailure(e);
 		}
+	}
+
+	/** Unwraps reflection wrappers so the on-screen error shows the real cause. */
+	private static String describeFailure(Throwable e)
+	{
+		Throwable c = e;
+		for (int depth = 0; depth < 8; depth++)
+		{
+			if ((c instanceof java.lang.reflect.InvocationTargetException ||
+			     c instanceof ExceptionInInitializerError ||
+			     c instanceof java.lang.reflect.UndeclaredThrowableException) && c.getCause() != null)
+				c = c.getCause();
+			else break;
+		}
+		StringBuilder sb = new StringBuilder();
+		sb.append(e);
+		if (c != e)
+		{
+			sb.append(" -> ").append(c);
+			StackTraceElement[] st = c.getStackTrace();
+			for (int i = 0; i < st.length && i < 4; i++) sb.append(" @ ").append(st[i]);
+		}
+		return sb.toString();
 	}
 
 	private void loadManifest()

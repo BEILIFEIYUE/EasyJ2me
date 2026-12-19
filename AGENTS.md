@@ -192,3 +192,8 @@ first release; do not promote to stable without the player's approval.  Never co
   pointed at j2me -> relative rms paths landed in the wrong cwd) and RecordStore creates the parent dirs of rmsFile
   (record-store names containing a slash). Temporary v1.5.2-5.5 key diagnostics removed again. Capture --keys also
   accepts y/a (PAD_Y/PAD_A softkeys through the pad path).
+
+- v1.5.7: perf - frame.raw/frame.seq are opened "rw" (was "rws": two O_SYNC flushes per frame made games crawl
+  on device); writeFrame reuses int[]/byte[] buffers and does one getRGB for the whole image. MIDletLoader
+  describeFailure() unwraps InvocationTargetException etc and appends the cause + top stack frames to the
+  on-screen error.

@@ -130,14 +130,16 @@ public class EasyJ2meHost
 
 		try
 		{
-			// "rws" flushes every write to disk so the native side never sees a
-			// stale frame.
-			frameFile = new RandomAccessFile(new File(dataDir, "frame.raw"), "rws");
+			// v1.5.7: "rw" (was "rws").  The synced mode forced two O_SYNC disk
+			// flushes per frame, which made every game unplayable on the handheld.
+			// Both processes share the OS page cache, so the native side still
+			// sees the new frame as soon as frame.seq is bumped.
+			frameFile = new RandomAccessFile(new File(dataDir, "frame.raw"), "rw");
 			int frameBytes = lcdWidth * lcdHeight * 2;
 			frameFile.setLength(frameBytes);
 			frameFile.seek(0);
 			frameFile.write(new byte[frameBytes]);
-			seqFile = new RandomAccessFile(new File(dataDir, "frame.seq"), "rws");
+			seqFile = new RandomAccessFile(new File(dataDir, "frame.seq"), "rw");
 			seqFile.setLength(1);
 			seqFile.seek(0);
 			seqFile.write(0);
@@ -375,6 +377,9 @@ public class EasyJ2meHost
 		}
 	}
 
+	private static int[] framePixels = null;
+	private static byte[] frameBytes565 = null;
+
 	private static void writeFrame()
 	{
 		try
@@ -383,24 +388,24 @@ public class EasyJ2meHost
 			int w = image.getWidth();
 			int h = image.getHeight();
 			if (w <= 0 || h <= 0 || w > 800 || h > 800) return;
-			int[] line = new int[w];
-			// The frame is w*h RGB565 with stride w: the emulated phone screen can
-			// be 320x240, 176x220, ... as well as the 240x320 default.
-			byte[] rows = new byte[w * h * 2];
-			for (int y = 0; y < h; y++)
+			// v1.5.7: reuse the conversion buffers (previously a fresh int[w*h]
+			// and byte[w*h*2] were allocated every frame -> constant GC work on
+			// the handheld).  One getRGB for the whole image instead of one per row.
+			if (framePixels == null || framePixels.length != w * h) framePixels = new int[w * h];
+			if (frameBytes565 == null || frameBytes565.length != w * h * 2) frameBytes565 = new byte[w * h * 2];
+			int[] line = framePixels;
+			byte[] rows = frameBytes565;
+			image.getRGB(0, 0, w, h, line, 0, w);
+			int o = 0;
+			for (int i = 0; i < w * h; i++)
 			{
-				image.getRGB(0, y, w, 1, line, 0, w);
-				int o = y * w * 2;
-				for (int x = 0; x < w; x++)
-				{
-					int pixel = line[x];
-					int r = (pixel >> 16) & 0xFF;
-					int g = (pixel >> 8) & 0xFF;
-					int b = pixel & 0xFF;
-					int rgb565 = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
-					rows[o++] = (byte)(rgb565 & 0xFF);
-					rows[o++] = (byte)((rgb565 >> 8) & 0xFF);
-				}
+				int pixel = line[i];
+				int r = (pixel >> 16) & 0xFF;
+				int g = (pixel >> 8) & 0xFF;
+				int b = pixel & 0xFF;
+				int rgb565 = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+				rows[o++] = (byte)(rgb565 & 0xFF);
+				rows[o++] = (byte)((rgb565 >> 8) & 0xFF);
 			}
 			// Publish the size BEFORE bumping frame.seq so the native side always
 			// reads the frame with the same dimensions the Java side just wrote.
