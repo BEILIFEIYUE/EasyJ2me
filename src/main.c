@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.5"
+#define EASYJ2ME_VERSION "1.5.6"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -117,14 +117,6 @@ typedef struct App {
     char starting_rel[512];
     bool host_wait_start;          /* host launched, waiting for session files (non-blocking) */
     Uint64 host_wait_deadline;
-    Uint64 frames_taken;           /* frames read from the Java host (diagnostic) */
-    Uint64 last_frame_ms;
-    bool key_ack_pending;          /* diagnostic: waiting for Java's EASYKEY ack */
-    Uint64 key_ack_deadline;
-    int key_ack_key;
-    int key_ack_base;
-    bool debug_dump_pending;
-    Uint64 debug_dump_deadline;
     bool runtime_available;
     bool about_overlay;
     char runtime_error[512];
@@ -917,8 +909,6 @@ static void app_take_frame(App *app)
         app->lcd_height = h > 0 ? h : HOST_LCD_HEIGHT;
         app->frame_dirty = true;
         app->dirty = true;
-        app->frames_taken++;
-        app->last_frame_ms = SDL_GetTicks64();
     }
 }
 
@@ -1064,8 +1054,6 @@ static void app_send_source(App *app, int source, bool pressed);
 static bool app_source_is_direction(int source);
 static void app_set_dir_request(App *app, int source, bool pressed);
 static void app_send_dir_key(App *app, int dir, bool pressed);
-static void app_key_debug_toast(App *app, int key, bool sent);
-static void app_tick_maintenance(App *app);
 
 
 /* Raw physical button: menus use it directly; while a MIDlet runs, directions
@@ -1339,10 +1327,7 @@ static void app_send_dir_key(App *app, int dir, bool pressed)
     int target = app_dir_target(app, dir);
     if (target == J2ME_TARGET_NONE) return;
     int key = settings_target_keycode(target);
-    if (key && app->host_started) {
-        bool ksent = host_send_key(key, pressed);
-        if (pressed) app_key_debug_toast(app, key, ksent);
-    }
+    if (key && app->host_started) host_send_key(key, pressed);
 }
 
 /* Re-emits the direction keys currently pressed (after a mapping change). */
@@ -1559,38 +1544,13 @@ static void app_directory_fill(App *app)
     logic_set_directory_count(&app->logic, b->count);
 }
 
-/* TEMPORARY diagnostic (v1.5.2): every game key press shows a toast so the
- * player can tell us whether the button reached the emulator front end and
- * whether writing it to the Java host succeeded. */
-static void app_key_debug_toast(App *app, int key, bool sent)
-{
-    char message[200];
-    if (sent) {
-        snprintf(message, sizeof(message), "%s %d %s", tr(app->english, "按键", "Key"), key,
-                 tr(app->english, "已发送到模拟器", "sent to the emulator"));
-    } else {
-        snprintf(message, sizeof(message), "%s %d %s：%s", tr(app->english, "按键", "Key"), key,
-                 tr(app->english, "发送失败", "send failed"), host_input_error());
-    }
-    app_set_toast(app, message, 900);
-    if (sent) {
-        app->key_ack_pending = true;
-        app->key_ack_key = key;
-        app->key_ack_base = host_log_count("EASYKEY ");
-        app->key_ack_deadline = SDL_GetTicks64() + 1500;
-    }
-}
-
 static void app_execute_effects(App *app, LogicEffects *effects)
 {
     for (int i = 0; i < effects->count; ++i) {
         const LogicEffect *effect = &effects->items[i];
         switch (effect->kind) {
             case LOGIC_EFFECT_J2ME_EVENT:
-                if (app->host_started) {
-                    bool ksent = host_send_key(effect->value, effect->pressed != 0);
-                    if (effect->pressed) app_key_debug_toast(app, effect->value, ksent);
-                }
+                if (app->host_started) host_send_key(effect->value, effect->pressed != 0);
                 break;
             case LOGIC_EFFECT_SAVE_SETTINGS:
                 if (app->editing_profile >= 0) {
@@ -2131,7 +2091,6 @@ static void capture_game_pump(App *app, int frames, unsigned char *raw_copy)
         app_take_frame(app);
         if (raw_copy) memcpy(raw_copy, app->lcd_pixels, sizeof(app->lcd_pixels));
         if (app->frame_dirty) app_update_lcd_texture(app);
-        app_tick_maintenance(app);   /* evaluates the key-ack diagnostic in captures too */
         easy_sleep_ms(16);
     }
 }
@@ -2178,6 +2137,17 @@ static void capture_game_script(App *app, const char *keys)
             host_flush_input();
             capture_game_pump(app, 8, NULL);
             app_handle_pad(app, PAD_B, false);
+            host_flush_input();
+            capture_game_pump(app, 8, NULL);
+            continue;
+        }
+        else if (c == 'y' || c == 'a') {
+            /* physical Y (left soft key) / A (right soft key) through the pad path */
+            int pad = c == 'y' ? PAD_Y : PAD_A;
+            app_handle_pad(app, pad, true);
+            host_flush_input();
+            capture_game_pump(app, 8, NULL);
+            app_handle_pad(app, pad, false);
             host_flush_input();
             capture_game_pump(app, 8, NULL);
             continue;
@@ -2231,64 +2201,8 @@ static bool parse_size(const char *text, int *width, int *height)
     return true;
 }
 
-static void app_dump_debug_log(App *app)
-{
-    char from[1300];
-    snprintf(from, sizeof(from), "%s/host.log", host_media_dir());
-    char to[MAX_PATH_LEN];
-    join_path(to, sizeof(to), app->data_root, "easyj2me-debug.log");
-    FILE *in = fopen(from, "rb");
-    if (in) {
-        FILE *out = fopen(to, "wb");
-        if (out) {
-            char buffer[8192];
-            size_t n;
-            while ((n = fread(buffer, 1, sizeof(buffer), in)) > 0) fwrite(buffer, 1, n, out);
-            fclose(out);
-        }
-        fclose(in);
-    }
-    app_set_toast(app, "调试信息已保存到 easyj2me-debug.log", 4000);
-    app->dirty = true;
-}
-
 static void app_tick_maintenance(App *app)
 {
-    if (app->debug_dump_pending && SDL_GetTicks64() >= app->debug_dump_deadline) {
-        app->debug_dump_pending = false;
-        app_dump_debug_log(app);
-    }
-    if (app->key_ack_pending) {
-        int acked = host_log_count("EASYKEY ");
-        if (acked > app->key_ack_base) {
-            app->key_ack_pending = false;
-            char message[200];
-            snprintf(message, sizeof(message), "Java 已收到按键 %d（已收帧 %llu，心跳 %d）", app->key_ack_key,
-                     (unsigned long long)app->frames_taken, host_log_count("EASYFRAME "));
-            app_set_toast(app, message, 1500);
-            app->dirty = true;
-            /* Ask the JVM for a thread dump; a second later copy host.log to
-             * the J2ME folder (the TF card the player can read on a PC). */
-            host_request_debug_dump();
-            app->debug_dump_pending = true;
-            app->debug_dump_deadline = SDL_GetTicks64() + 1500;
-        } else if (host_log_count("input error") > 0) {
-            app->key_ack_pending = false;
-            char tail[300];
-            host_log_tail(tail, sizeof(tail));
-            char message[500];
-            snprintf(message, sizeof(message), "Java 输入出错：%s", tail[0] ? tail : "input error");
-            app_set_toast(app, message, 4000);
-            app->dirty = true;
-        } else if (SDL_GetTicks64() >= app->key_ack_deadline) {
-            app->key_ack_pending = false;
-            char message[200];
-            snprintf(message, sizeof(message), "Java 未收到按键 %d（已收帧 %llu，心跳 %d）", app->key_ack_key,
-                     (unsigned long long)app->frames_taken, host_log_count("EASYFRAME "));
-            app_set_toast(app, message, 2000);
-            app->dirty = true;
-        }
-    }
     if (app->focus_release_deadline_ms != 0 && SDL_GetTicks64() >= app->focus_release_deadline_ms) {
         app->focus_release_deadline_ms = 0;
         app_release_all_sources(app);

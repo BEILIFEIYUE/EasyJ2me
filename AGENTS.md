@@ -184,3 +184,11 @@ first release; do not promote to stable without the player's approval.  Never co
 
 - v1.5.1: the game-config switch drew its value over the right arrow (fixed: reserve the arrow width;
   description now follows the state: 开/关).
+
+- v1.5.6: Connector.open(String)/(String,int)/(String,int,boolean) implemented (http/https via java.net.HttpURLConnection in
+  api/org/recompile/mobile/MobileHttpConnection.java, socket:// via MobileSocketConnection); openInputStream/OutputStream/
+  DataStream delegates. FreeJ2ME had these commented out -> NoSuchMethodError at startApp for many large/online games.
+  RecordStore: MobilePlatform.dataPath is set to the absolute WORK dir in EasyJ2meHost.main (was "" while user.dir
+  pointed at j2me -> relative rms paths landed in the wrong cwd) and RecordStore creates the parent dirs of rmsFile
+  (record-store names containing a slash). Temporary v1.5.2-5.5 key diagnostics removed again. Capture --keys also
+  accepts y/a (PAD_Y/PAD_A softkeys through the pad path).

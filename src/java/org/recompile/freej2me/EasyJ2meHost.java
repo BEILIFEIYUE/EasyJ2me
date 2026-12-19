@@ -224,7 +224,19 @@ public class EasyJ2meHost
 		if (workDir != null && workDir.length() > 0)
 		{
 			File target = new File(workDir);
-			if (target.isDirectory()) System.setProperty("user.dir", target.getAbsolutePath());
+			if (target.isDirectory())
+			{
+				System.setProperty("user.dir", target.getAbsolutePath());
+				// v1.5.6: FreeJ2ME's RecordStore builds its paths from
+				// MobilePlatform.dataPath ("" by default) + "./rms/...".
+				// Relative paths resolve against the real cwd here while
+				// user.dir now points at the J2ME folder, so RMS failed with
+				// "the system cannot find the path specified".  Give RMS the
+				// absolute data path instead.
+				String dp = target.getAbsolutePath();
+				if (!dp.endsWith(File.separator)) dp += File.separator;
+				Mobile.getPlatform().dataPath = dp;
+			}
 		}
 
 		Thread midlet = new Thread(null, new Runnable()
@@ -341,11 +353,6 @@ public class EasyJ2meHost
 			PlatformPlayer.pumpAudio();
 			return;
 		}
-		if (line.equals("D"))
-		{
-			dumpThreads();
-			return;
-		}
 		String[] parts = line.split("\\s+");
 		if (parts.length >= 3 && parts[0].equals("K"))
 		{
@@ -359,9 +366,6 @@ public class EasyJ2meHost
 				if (platform == null || Mobile.getDisplay() == null || Mobile.getDisplay().getCurrent() == null) return;
 				if (press) platform.keyPressed(key);
 				else platform.keyReleased(key);
-				// diagnostic acknowledgement read by the native side (v1.5.3)
-				System.out.println("EASYKEY " + (press ? "+" : "-") + " " + key);
-				System.out.flush();
 			}
 			catch (Throwable t)
 			{
@@ -369,25 +373,6 @@ public class EasyJ2meHost
 				t.printStackTrace();
 			}
 		}
-	}
-
-	/** Diagnostic: dumps all Java thread stacks to stdout (= host.log) on "D". */
-	private static void dumpThreads()
-	{
-		try
-		{
-			java.util.Map<Thread, StackTraceElement[]> all = Thread.getAllStackTraces();
-			System.out.println("EASYDUMP begin threads=" + all.size());
-			for (java.util.Map.Entry<Thread, StackTraceElement[]> e : all.entrySet())
-			{
-				Thread th = e.getKey();
-				System.out.println("EASYTHREAD \"" + th.getName() + "\" state=" + th.getState() + " daemon=" + th.isDaemon());
-				for (StackTraceElement el : e.getValue()) System.out.println("    at " + el);
-			}
-			System.out.println("EASYDUMP end");
-			System.out.flush();
-		}
-		catch (Throwable t) { }
 	}
 
 	private static void writeFrame()
@@ -436,12 +421,6 @@ public class EasyJ2meHost
 				sequence = (sequence + 1) & 0xFF;
 				seqFile.seek(0);
 				seqFile.write(sequence);
-			}
-			// diagnostic heartbeat: hostLoop is alive and writing frames
-			if ((sequence & 0x07) == 0)
-			{
-				System.out.println("EASYFRAME " + sequence);
-				System.out.flush();
 			}
 		}
 		catch (Throwable t) { }

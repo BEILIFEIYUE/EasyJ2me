@@ -45,8 +45,6 @@ typedef struct HostState {
 
 static HostState g_host;
 
-static char g_input_error[128];
-
 static bool host_open_input(void);
 
 #ifdef _WIN32
@@ -708,32 +706,6 @@ bool host_status_error(char *out, size_t out_size)
     return o > 0;
 }
 
-/* Counts occurrences of needle in host.log (diagnostic acknowledgements). */
-int host_log_count(const char *needle)
-{
-    if (!needle || !*needle) return 0;
-    char path[1300];
-    snprintf(path, sizeof(path), "%s/host.log", g_host.media_dir);
-    FILE *f = fopen(path, "rb");
-    if (!f) return 0;
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    if (size <= 0) { fclose(f); return 0; }
-    if (size > 8 * 1024 * 1024) size = 8 * 1024 * 1024;
-    fseek(f, 0, SEEK_SET);
-    char *buf = (char *)malloc((size_t)size + 1);
-    if (!buf) { fclose(f); return 0; }
-    size_t n = fread(buf, 1, (size_t)size, f);
-    fclose(f);
-    buf[n] = '\0';
-    int count = 0;
-    size_t nl = strlen(needle);
-    const char *p = buf;
-    while ((p = strstr(p, needle)) != NULL) { ++count; p += nl; }
-    free(buf);
-    return count;
-}
-
 void host_stop(void)
 {
     host_running();
@@ -795,7 +767,7 @@ void host_stop(void)
 static bool host_open_input(void)
 {
     if (g_host.input_fd >= 0) return true;
-    if (!g_host.media_dir[0]) { snprintf(g_input_error, sizeof(g_input_error), "no media dir"); return false; }
+    if (!g_host.media_dir[0]) return false;
     char path[1300];
     snprintf(path, sizeof(path), "%s/input.bin", g_host.media_dir);
 #ifdef _WIN32
@@ -803,15 +775,7 @@ static bool host_open_input(void)
 #else
     g_host.input_fd = open(path, O_WRONLY | O_APPEND);
 #endif
-    if (g_host.input_fd < 0) snprintf(g_input_error, sizeof(g_input_error), "%s", strerror(errno));
     return g_host.input_fd >= 0;
-}
-
-/* Last error text from opening/writing the input channel (for the on-screen
- * key diagnostic). */
-const char *host_input_error(void)
-{
-    return g_input_error;
 }
 
 static bool host_append_input(const char *line)
@@ -840,11 +804,6 @@ bool host_send_key(int keycode, bool press)
 #endif
     }
     return ok;
-}
-
-void host_request_debug_dump(void)
-{
-    host_append_input("D");
 }
 
 void host_flush_input(void)

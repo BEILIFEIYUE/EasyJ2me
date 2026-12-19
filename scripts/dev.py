@@ -154,7 +154,7 @@ def build_host_jar() -> Path:
     # FreeJ2ME's org.recompile.mobile package (patched in api/) must be part of
     # the compilation too: javax.microedition classes in the upstream tree
     # reference Mobile / MobilePlatform.
-    for name in ("Mobile.java", "MobilePlatform.java", "PlatformImage.java", "PlatformGraphics.java", "PlatformFont.java", "WavImaAdpcmDecoder.java"):
+    for name in ("Mobile.java", "MobilePlatform.java", "PlatformImage.java", "PlatformGraphics.java", "PlatformFont.java", "WavImaAdpcmDecoder.java", "MobileHttpConnection.java", "MobileSocketConnection.java"):
         sources.append(API_JAVA / "org" / "recompile" / "mobile" / name)
     for name in ("MIDletLoader.java", "PlatformPlayer.java"):
         sources.append(OVERRIDE_JAVA / "org" / "recompile" / "mobile" / name)
@@ -194,7 +194,7 @@ def build_api_jar() -> Path:
         sources.append(path)
     for path in (FREEJ2ME_SRC / "com" / "nokia" / "mid" / "ui").glob("Direct*.java"):
         sources.append(path)
-    for name in ("Mobile.java", "MobilePlatform.java", "PlatformImage.java", "PlatformGraphics.java", "PlatformFont.java", "WavImaAdpcmDecoder.java"):
+    for name in ("Mobile.java", "MobilePlatform.java", "PlatformImage.java", "PlatformGraphics.java", "PlatformFont.java", "WavImaAdpcmDecoder.java", "MobileHttpConnection.java", "MobileSocketConnection.java"):
         sources.append(API_JAVA / "org" / "recompile" / "mobile" / name)
     # Minimal org.recompile.mobile stubs are not needed: the API sources are
     # compiled against the real classes from the host tree in one pass below.

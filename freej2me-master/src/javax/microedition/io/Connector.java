@@ -17,6 +17,7 @@
 package javax.microedition.io;
 
 import java.io.InputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -31,12 +32,19 @@ public class Connector
 	public static final int WRITE = 2;
 
 	
-	public static InputStream openInputStream(String name)
+	public static InputStream openInputStream(String name) throws IOException
 	{
 		//System.out.println("Connector: " + name);
 		if(name.startsWith("resource:")) // older Siemens phones?
 		{
 			return Mobile.getPlatform().loader.getMIDletResourceAsSiemensStream(name.substring(9));
+		}
+		else if(name.startsWith("http://") || name.startsWith("https://") || name.startsWith("socket://"))
+		{
+			Connection c = open(name, READ);
+			InputStream i = ((InputConnection) c).openInputStream();
+			if (i == null) { c.close(); throw new IOException("cannot open " + name); }
+			return i;
 		}
 		else
 		{
@@ -47,25 +55,68 @@ public class Connector
 	}
 
 
-	public static DataInputStream openDataInputStream(String name)
+	public static DataInputStream openDataInputStream(String name) throws IOException
 	{
-		System.out.println("Faked DataInputStream: "+name);
-		return new DataInputStream(new fakeIS());
+		InputStream i = openInputStream(name);
+		if (i == null) throw new IOException("cannot open " + name);
+		return new DataInputStream(i);
 	}
 
-/*
+	// ------------------------------------------------------------------
+	// Real Connector.open() (v1.5.6).  FreeJ2ME originally had all of these
+	// commented out, so any MIDlet that used Connector.open(...) died with
+	// NoSuchMethodError at startup (many large / online games do).
+	// ------------------------------------------------------------------
 
-	public static Connection open(String name) {  }
+	public static Connection open(String name) throws IOException
+	{
+		return open(name, READ_WRITE, false);
+	}
 
-	public static Connection open(String name, int mode) {  }
+	public static Connection open(String name, int mode) throws IOException
+	{
+		return open(name, mode, false);
+	}
 
-	public static Connection open(String name, int mode, boolean timeouts) {  }
+	public static Connection open(String name, int mode, boolean timeouts) throws IOException
+	{
+		if (name == null) throw new IllegalArgumentException("name is null");
+		if (name.startsWith("http://") || name.startsWith("https://"))
+		{
+			return new org.recompile.mobile.MobileHttpConnection(name, mode, timeouts);
+		}
+		if (name.startsWith("socket://"))
+		{
+			String rest = name.substring("socket://".length());
+			int slash = rest.indexOf('/');
+			if (slash >= 0) rest = rest.substring(0, slash);
+			int colon = rest.lastIndexOf(':');
+			String host = colon >= 0 ? rest.substring(0, colon) : rest;
+			int port = 0;
+			try { if (colon >= 0) port = Integer.parseInt(rest.substring(colon + 1)); }
+			catch (NumberFormatException e) { throw new ConnectionNotFoundException("bad socket URL: " + name); }
+			return new org.recompile.mobile.MobileSocketConnection(host, port, timeouts);
+		}
+		System.out.println("Connector.open: unsupported protocol: " + name);
+		throw new ConnectionNotFoundException("protocol not supported: " + name);
+	}
 
-	public static DataOutputStream openDataOutputStream(String name) { return new DataOutputStream(new OutputStream()); }
+	public static DataOutputStream openDataOutputStream(String name) throws IOException
+	{
+		return new DataOutputStream(openOutputStream(name));
+	}
 
-	public static OutputStream openOutputStream(String name) { return new OutputStream(); }
-
-*/
+	public static OutputStream openOutputStream(String name) throws IOException
+	{
+		Connection c = open(name, WRITE);
+		if (c instanceof OutputConnection)
+		{
+			OutputStream o = ((OutputConnection) c).openOutputStream();
+			if (o != null) return o;
+		}
+		c.close();
+		throw new IOException("cannot open output: " + name);
+	}
 
 
 	// fake inputstream 
