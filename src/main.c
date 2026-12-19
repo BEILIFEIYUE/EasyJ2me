@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.2"
+#define EASYJ2ME_VERSION "1.5.3"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -117,6 +117,10 @@ typedef struct App {
     char starting_rel[512];
     bool host_wait_start;          /* host launched, waiting for session files (non-blocking) */
     Uint64 host_wait_deadline;
+    bool key_ack_pending;          /* diagnostic: waiting for Java's EASYKEY ack */
+    Uint64 key_ack_deadline;
+    int key_ack_key;
+    int key_ack_base;
     bool runtime_available;
     bool about_overlay;
     char runtime_error[512];
@@ -1055,6 +1059,7 @@ static bool app_source_is_direction(int source);
 static void app_set_dir_request(App *app, int source, bool pressed);
 static void app_send_dir_key(App *app, int dir, bool pressed);
 static void app_key_debug_toast(App *app, int key, bool sent);
+static void app_tick_maintenance(App *app);
 
 
 /* Raw physical button: menus use it directly; while a MIDlet runs, directions
@@ -1562,6 +1567,12 @@ static void app_key_debug_toast(App *app, int key, bool sent)
                  tr(app->english, "发送失败", "send failed"), host_input_error());
     }
     app_set_toast(app, message, 900);
+    if (sent) {
+        app->key_ack_pending = true;
+        app->key_ack_key = key;
+        app->key_ack_base = host_log_count("EASYKEY ");
+        app->key_ack_deadline = SDL_GetTicks64() + 1500;
+    }
 }
 
 static void app_execute_effects(App *app, LogicEffects *effects)
@@ -2109,6 +2120,7 @@ static void capture_game_pump(App *app, int frames, unsigned char *raw_copy)
         app_take_frame(app);
         if (raw_copy) memcpy(raw_copy, app->lcd_pixels, sizeof(app->lcd_pixels));
         if (app->frame_dirty) app_update_lcd_texture(app);
+        app_tick_maintenance(app);   /* evaluates the key-ack diagnostic in captures too */
         easy_sleep_ms(16);
     }
 }
@@ -2210,6 +2222,32 @@ static bool parse_size(const char *text, int *width, int *height)
 
 static void app_tick_maintenance(App *app)
 {
+    if (app->key_ack_pending) {
+        int acked = host_log_count("EASYKEY ");
+        if (acked > app->key_ack_base) {
+            app->key_ack_pending = false;
+            char message[200];
+            snprintf(message, sizeof(message), "Java 已收到按键 %d（帧 %d）", app->key_ack_key,
+                     host_log_count("EASYFRAME "));
+            app_set_toast(app, message, 1500);
+            app->dirty = true;
+        } else if (host_log_count("input error") > 0) {
+            app->key_ack_pending = false;
+            char tail[300];
+            host_log_tail(tail, sizeof(tail));
+            char message[500];
+            snprintf(message, sizeof(message), "Java 输入出错：%s", tail[0] ? tail : "input error");
+            app_set_toast(app, message, 4000);
+            app->dirty = true;
+        } else if (SDL_GetTicks64() >= app->key_ack_deadline) {
+            app->key_ack_pending = false;
+            char message[200];
+            snprintf(message, sizeof(message), "Java 未收到按键 %d（帧 %d）", app->key_ack_key,
+                     host_log_count("EASYFRAME "));
+            app_set_toast(app, message, 2000);
+            app->dirty = true;
+        }
+    }
     if (app->focus_release_deadline_ms != 0 && SDL_GetTicks64() >= app->focus_release_deadline_ms) {
         app->focus_release_deadline_ms = 0;
         app_release_all_sources(app);

@@ -708,6 +708,32 @@ bool host_status_error(char *out, size_t out_size)
     return o > 0;
 }
 
+/* Counts occurrences of needle in host.log (diagnostic acknowledgements). */
+int host_log_count(const char *needle)
+{
+    if (!needle || !*needle) return 0;
+    char path[1300];
+    snprintf(path, sizeof(path), "%s/host.log", g_host.media_dir);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    if (size <= 0) { fclose(f); return 0; }
+    if (size > 8 * 1024 * 1024) size = 8 * 1024 * 1024;
+    fseek(f, 0, SEEK_SET);
+    char *buf = (char *)malloc((size_t)size + 1);
+    if (!buf) { fclose(f); return 0; }
+    size_t n = fread(buf, 1, (size_t)size, f);
+    fclose(f);
+    buf[n] = '\0';
+    int count = 0;
+    size_t nl = strlen(needle);
+    const char *p = buf;
+    while ((p = strstr(p, needle)) != NULL) { ++count; p += nl; }
+    free(buf);
+    return count;
+}
+
 void host_stop(void)
 {
     host_running();

@@ -354,6 +354,9 @@ public class EasyJ2meHost
 				if (platform == null || Mobile.getDisplay() == null || Mobile.getDisplay().getCurrent() == null) return;
 				if (press) platform.keyPressed(key);
 				else platform.keyReleased(key);
+				// diagnostic acknowledgement read by the native side (v1.5.3)
+				System.out.println("EASYKEY " + (press ? "+" : "-") + " " + key);
+				System.out.flush();
 			}
 			catch (Throwable t)
 			{
@@ -409,6 +412,12 @@ public class EasyJ2meHost
 				sequence = (sequence + 1) & 0xFF;
 				seqFile.seek(0);
 				seqFile.write(sequence);
+			}
+			// diagnostic heartbeat: hostLoop is alive and writing frames
+			if ((sequence & 0x3F) == 0)
+			{
+				System.out.println("EASYFRAME " + sequence);
+				System.out.flush();
 			}
 		}
 		catch (Throwable t) { }

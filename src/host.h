@@ -68,6 +68,9 @@ bool host_running(void);
 /* Last error from opening/writing input.bin (for diagnostics). */
 const char *host_input_error(void);
 
+/* Counts occurrences of needle in host.log (diagnostics). */
+int host_log_count(const char *needle);
+
 /* Tail of the Java host log for error reporting (single line). */
 void host_log_tail(char *out, size_t out_size);
 
