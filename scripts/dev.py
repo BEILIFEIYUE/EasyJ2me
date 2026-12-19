@@ -286,9 +286,9 @@ def _stage_common(stage: Path) -> None:
 
 
 def build_manifest(spec: dict, package: dict, version: str) -> dict:
-    """Schema 3 manifest for a runner-backed app (FreeJ2ME inside Java 8)."""
+    """Schema 1 manifest for a native app (runtime-java is mounted as a runtime dependency)."""
     manifest = {
-        "schema": 3,
+        "schema": 1,
         "kind": "app",
         "id": spec["id"],
         "name": spec["name"],
@@ -297,12 +297,7 @@ def build_manifest(spec: dict, package: dict, version: str) -> dict:
         "target": package["target"],
         "tier": package["tier"],
         "entry": package["entry"],
-        "runner": package["runner"],
-        "runtimes": package["runtimes"],
-        "args": package.get("args", []),
-        "payload": package["payload"],
         "icon": "icon.png",
-        "platform": spec.get("platform", "native"),
     }
     for key in ("names", "description", "descriptions", "color"):
         if key in spec:
@@ -438,14 +433,11 @@ def package_command(args: list[str]) -> int:
     shutil.copy2(sample_jar, stage_root / "apps" / "j2me" / "BeanSaga.jar")
     shutil.copy2(ROOT / "assets" / "fonts" / "EasyJ2meSans.ttf", stage_root / "assets" / "fonts" / "EasyJ2meSans.ttf")
 
-    payload_dir = BUILD / "payload-tree"
-    if payload_dir.exists():
-        shutil.rmtree(payload_dir)
-    payload_dir.mkdir(parents=True)
-    shutil.copy2(host_jar, payload_dir / "easyj2me-host.jar")
-    shutil.copy2(api_jar, payload_dir / "j2me-cli.jar")
-    payload = stage_root / package["payload"]
-    build_payload(payload_dir, payload)
+    # The FreeJ2ME host jars (built against OpenJDK 8, running on the mounted
+    # runtime-java JRE) live in the .gzl next to the native launcher.
+    (stage_root / "runtime").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(host_jar, stage_root / "runtime" / "easyj2me-host.jar")
+    shutil.copy2(api_jar, stage_root / "runtime" / "j2me-cli.jar")
 
     manifest = build_manifest(spec, package, version)
     (stage_root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")

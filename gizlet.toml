@@ -74,7 +74,5 @@ actions = { zh-CN = "询问是否返回主页；A 同意退出，B 继续游戏"
 target = "aarch64-unknown-linux-gnu"
 tier = "lite"
 entry = "bin/easy-j2me"
-runner = "github.com/gizlet/runtime-java"
 runtimes = ["github.com/gizlet/runtime-java"]
-args = []
 payload = "payload.sqfs"

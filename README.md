@@ -65,13 +65,13 @@ sends real arrow keys.  Settings live in `settings.ini` under the profile's save
    headless Gizlet runtime has no JavaFX.  A tiny `javafx.scene.canvas.WritableImage` stub keeps the
    same host jar runnable on both.
 6. **Build.**  `zig cc -target aarch64-linux-gnu.2.36` builds `bin/easy-j2me` from the seven C
-   sources with only SDL2 as a dynamic dependency (from Runtime 1).  The host jars travel in
-   `payload.sqfs`; the package is Schema 3 with `runner = "github.com/gizlet/runtime-java"`,
-   `runtimes = ["github.com/gizlet/runtime-java"]`, `payload = "payload.sqfs"`, so the runtime
-   mounts the shared `io.gizlet.runtime-java` OpenJDK and the host runs on it unchanged.
-7. **Packaging without mksquashfs.**  `scripts/squashfs.py` writes the gzip SquashFS 4.0 payload in
-   pure Python (verified by a round-trip test), so the package can be built on Windows; when
-   `mksquashfs` exists `scripts/dev.py` uses it instead.
+   sources with only SDL2 as a dynamic dependency (from Runtime 1).  The `.gzl` is a Schema 1 native
+   app that declares `runtimes = ["github.com/gizlet/runtime-java"]`; Gizlet OS mounts the shared
+   OpenJDK and the host jars (`runtime/easyj2me-host.jar`, `runtime/j2me-cli.jar`) run on it
+   unchanged.  No browser (web) package exists: the FreeJ2ME core needs a JVM, which the web player
+   does not provide.
+7. `scripts/squashfs.py` (pure-Python SquashFS 4.0 writer/reader with a round-trip test) is kept as
+   a packaging utility, but the published package no longer needs a SquashFS payload.
 
 ## Build and test on the workstation
 
