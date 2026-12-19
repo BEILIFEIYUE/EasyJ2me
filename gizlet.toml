@@ -75,4 +75,3 @@ target = "aarch64-unknown-linux-gnu"
 tier = "lite"
 entry = "bin/easy-j2me"
 runtimes = ["github.com/gizlet/runtime-java"]
-payload = "payload.sqfs"

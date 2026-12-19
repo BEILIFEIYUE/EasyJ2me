@@ -286,84 +286,7 @@ def _stage_common(stage: Path) -> None:
 
 
 def build_manifest(spec: dict, package: dict, version: str) -> dict:
-    """Schema 1 manifest for a native app (runtime-java is mounted as a runtime dependency)."""
-    manifest = {
-        "schema": 1,
-        "kind": "app",
-        "id": spec["id"],
-        "name": spec["name"],
-        "version": version,
-        "runtime": spec["runtime"],
-        "target": package["target"],
-        "tier": package["tier"],
-        "entry": package["entry"],
-        "icon": "icon.png",
-    }
-    for key in ("names", "description", "descriptions", "color"):
-        if key in spec:
-            manifest[key] = spec[key]
-    return manifest
-
-
-def write_checksums(stage: Path) -> None:
-    checksums = stage / "CHECKSUMS"
-    files = sorted(p for p in stage.rglob("*") if p.is_file() and p != checksums)
-    lines = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(stage).as_posix()}\n" for p in files]
-    checksums.write_text("".join(lines), encoding="utf-8", newline="\n")
-
-
-def _tools_file() -> Path:
-    return Path(os.environ["EASYJ2ME_TOOLS"]) if os.environ.get("EASYJ2ME_TOOLS") else ROOT / ".tools"
-
-
-def find_mksquashfs() -> Path | None:
-    """Locates mksquashfs: MKSQUASHFS, PATH, or the static build under .tools/."""
-    env = os.environ.get("MKSQUASHFS")
-    candidates = [
-        Path(env) if env else None,
-        _first_existing([_tools_file() / "squashfs-tools" / "mksquashfs"]),
-        _first_existing([_tools_file() / "appimage-extract" / "usr" / "bin" / "mksquashfs"]),
-    ]
-    which = shutil.which("mksquashfs")
-    if which:
-        candidates.append(Path(which))
-    for candidate in candidates:
-        if candidate and candidate.is_file():
-            return candidate
-    return None
-
-
-def build_payload(payload_dir: Path, payload: Path) -> None:
-    """Builds the SquashFS image holding the Java host, Java-free and reproducible.
-
-    Uses mksquashfs when available (PAYLOAD_COMP=mksquashfs); otherwise the
-    pure-Python gzip SquashFS 4.0 writer in scripts/squashfs.py.
-    """
-    mksquashfs = find_mksquashfs()
-    if mksquashfs and os.environ.get("EASYJ2ME_PAYLOAD") != "python":
-        if payload.exists():
-            payload.unlink()
-        run([str(mksquashfs), str(payload_dir), str(payload), "-noappend", "-all-root", "-comp", "gzip",
-             "-b", "128K", "-no-xattrs", "-no-fragments", "-all-time", "1700000000",
-             "-mkfs-time", "1700000000", "-no-progress", "-processors", "1"])
-        return
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import squashfs  # noqa: PLC0415
-    image = squashfs.build_image(payload_dir)
-    if image[:4] != b"hsqs":
-        raise SystemExit("payload writer did not produce a SquashFS image")
-    payload.write_bytes(image)
-    print(f"payload: {payload.name} ({len(image)} bytes, python squashfs writer)")
-
-
-def _stage_common(stage: Path) -> None:
-    (stage / "bin").mkdir(parents=True, exist_ok=True)
-    (stage / "assets" / "fonts").mkdir(parents=True, exist_ok=True)
-    (stage / "licenses").mkdir(parents=True, exist_ok=True)
-
-
-def build_manifest(spec: dict, package: dict, version: str) -> dict:
-    """Schema 3 manifest for a runner-backed app (FreeJ2ME inside Java 8)."""
+    """Schema 3 manifest: a native app that mounts the shared Java runtime."""
     manifest = {
         "schema": 3,
         "kind": "app",
@@ -374,10 +297,7 @@ def build_manifest(spec: dict, package: dict, version: str) -> dict:
         "target": package["target"],
         "tier": package["tier"],
         "entry": package["entry"],
-        "runner": package["runner"],
         "runtimes": package["runtimes"],
-        "args": package.get("args", []),
-        "payload": package["payload"],
         "icon": "icon.png",
         "platform": spec.get("platform", "native"),
     }
