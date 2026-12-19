@@ -76,6 +76,16 @@ default lives at `/home/EasyJ2me` (created when missing and used if writable), e
   Windows an empty pipe blocks `read`/`PeekNamedPipe`, which used to hang the preview.  The pipe is
   only used to drain startup diagnostics; `host_poll_status` must stay non-blocking.
 
+## Diagnosing Java launch failures
+
+The Java host's stdout/stderr are redirected to `<save_dir>/session/host.log` (not
+a pipe nobody drains: a full pipe would block the JVM).  When the host dies before
+its session files appear, `app_wait_host_status()` attaches the last ~200 chars of
+that log to the toast and copies the full file to `<save_dir>/host.log`.  The
+log also records `execv(<java>) failed: <errno text>` when the binary cannot be
+executed at all.  `EASYJ2ME_DEBUG_PATHS=1` makes the native side print the
+resolved java/app/save paths to stderr (desktop preview only).
+
 ## Packaging
 
 - `gizlet.toml`: `id = "dev.easyj2me"`, `hosted = "gizlet.io/beilifeiyue/easyj2me"`,
@@ -86,11 +96,11 @@ default lives at `/home/EasyJ2me` (created when missing and used if writable), e
   (`runtime/easyj2me-host.jar`, `runtime/j2me-cli.jar`) and `runtime/jre.tar.gz` (OpenJDK 8 from
   `.tools/jre8-aarch64/*`, override with `EASYJ2ME_JRE8`), and writes
   `dist/dev.easyj2me-<version>-aarch64-unknown-linux-gnu-lite.gzl` (~33 MiB).
-- Icon: the hand-made `assets/icon-user.png` (orange tile, dark navy card, white coffee-cup glyph,
-  "EasyJ2me" underneath) is the source of truth.  `scripts/normalize_icon.py` flattens its rounded
-  corners into the full-bleed `store/icon.png` (required by check-project.py / Gizlet rounding);
-  `scripts/make_art.py` reads that file for the cover and preview sizes, and `draw_logo()` in
-  `ui.c` draws a vector echo of the same icon.  `scripts/icon_design.py` is only a fallback.
+- Icon: the hand-made `assets/icon-user.png` / `store/icon.png` (orange gradient tile, dark navy coffee-cup
+  glyph directly on the tile, navy "EasyJ2me" underneath; full-bleed 512x512 RGB PNG).  `scripts/make_art.py`
+  reads `store/icon.png` for the cover/preview sizes and `draw_logo()` in `ui.c` draws the same mark.
+  `scripts/normalize_icon.py` flattened an earlier rounded-corner source; `scripts/icon_design.py` is only
+  the old fallback when no `store/icon.png` exists.
 - UI type: `logic.h` defines `FONT_CAPTION=24`, `FONT_BODY=26`, `FONT_TITLE=34`,
   `FONT_HEADER=40`; `ui_text`/`ui_text_width` enforce the 24 px floor at 640x480 and the layouts
   are sized for it (library rows 60 px, two-line hint footer, full-height 608 px overlays).

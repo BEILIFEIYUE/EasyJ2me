@@ -62,6 +62,9 @@ typedef struct HostStatus {
 bool host_start(const HostPaths *paths, HostStatus *status);
 void host_stop(void);
 bool host_running(void);
+
+/* Tail of the Java host log for error reporting (single line). */
+void host_log_tail(char *out, size_t out_size);
 void host_poll_status(HostStatus *status);
 bool host_wait_output(int timeout_ms);
 bool host_send_key(int keycode, bool press);

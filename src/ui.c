@@ -691,28 +691,26 @@ static void render_background(J2meUi *ui)
 }
 
 /* The EasyJ2me mark, a vector echo of the hand-made Store icon: an orange
- * tile with a dark navy rounded card holding the white coffee-cup glyph
- * (the steam, cup, handle and saucer).  No phone shape, no "Java" word. */
+ * tile with the dark navy coffee-cup glyph (steam, cup, handle, saucer)
+ * drawn directly on it.  No phone shape, no "Java" word. */
 static void draw_logo(J2meUi *ui, float x, float y, float size)
 {
     float s = size;
-    SDL_Color navy = color_rgba(0, 28, 62, 255);
-    SDL_Color white = color_rgba(255, 255, 255, 255);
+    SDL_Color navy = color_rgba(10, 36, 70, 255);
     ui_round_rect(ui, x, y, s, s, s * 0.2f, color_rgba(243, 150, 50, 255));
     /* lighter orange top-left glow (matches the gradient of the icon tile) */
     ui_round_rect(ui, x, y, s * 0.72f, s * 0.42f, s * 0.18f, color_rgba(255, 197, 100, 120));
-    ui_round_rect(ui, x + s * 0.11f, y + s * 0.08f, s * 0.78f, s * 0.79f, s * 0.16f, navy);
     /* steam: two wisps */
-    ui_round_rect(ui, x + s * 0.43f, y + s * 0.20f, s * 0.055f, s * 0.17f, s * 0.028f, white);
-    ui_round_rect(ui, x + s * 0.515f, y + s * 0.24f, s * 0.045f, s * 0.13f, s * 0.023f, white);
+    ui_round_rect(ui, x + s * 0.43f, y + s * 0.20f, s * 0.055f, s * 0.17f, s * 0.028f, navy);
+    ui_round_rect(ui, x + s * 0.515f, y + s * 0.24f, s * 0.045f, s * 0.13f, s * 0.023f, navy);
     /* rim, cup body (U shape), handle ring and saucer */
-    ui_round_rect(ui, x + s * 0.32f, y + s * 0.40f, s * 0.36f, s * 0.045f, s * 0.022f, white);
-    ui_round_rect(ui, x + s * 0.36f, y + s * 0.43f, s * 0.28f, s * 0.19f, s * 0.09f, white);
-    ui_round_rect(ui, x + s * 0.395f, y + s * 0.425f, s * 0.21f, s * 0.115f, s * 0.05f, navy);
-    ui_round_rect(ui, x + s * 0.62f, y + s * 0.43f, s * 0.11f, s * 0.13f, s * 0.055f, white);
-    ui_round_rect(ui, x + s * 0.645f, y + s * 0.46f, s * 0.06f, s * 0.07f, s * 0.03f, navy);
-    ui_round_rect(ui, x + s * 0.30f, y + s * 0.645f, s * 0.40f, s * 0.045f, s * 0.022f, white);
-    ui_round_rect(ui, x + s * 0.36f, y + s * 0.70f, s * 0.28f, s * 0.03f, s * 0.015f, white);
+    ui_round_rect(ui, x + s * 0.31f, y + s * 0.40f, s * 0.39f, s * 0.045f, s * 0.022f, navy);
+    ui_round_rect(ui, x + s * 0.35f, y + s * 0.43f, s * 0.30f, s * 0.19f, s * 0.09f, navy);
+    ui_round_rect(ui, x + s * 0.385f, y + s * 0.425f, s * 0.23f, s * 0.115f, s * 0.05f, color_rgba(243, 150, 50, 255));
+    ui_round_rect(ui, x + s * 0.63f, y + s * 0.43f, s * 0.12f, s * 0.13f, s * 0.06f, navy);
+    ui_round_rect(ui, x + s * 0.655f, y + s * 0.46f, s * 0.07f, s * 0.07f, s * 0.035f, color_rgba(243, 150, 50, 255));
+    ui_round_rect(ui, x + s * 0.29f, y + s * 0.645f, s * 0.43f, s * 0.045f, s * 0.022f, navy);
+    ui_round_rect(ui, x + s * 0.35f, y + s * 0.70f, s * 0.30f, s * 0.03f, s * 0.015f, navy);
 }
 
 static void draw_keycap(J2meUi *ui, float x, float y, const char *key, float size, bool strong)

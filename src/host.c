@@ -306,6 +306,21 @@ bool host_start(const HostPaths *paths, HostStatus *status)
     SetHandleInformation(g_host.out_read, HANDLE_FLAG_INHERIT, 0);
     HANDLE in_null = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
 
+    /* Java diagnostics go to a log file rather than to a pipe nobody drains:
+     * a full pipe would block the JVM, and the front end can show the log when
+     * the runtime exits before creating its session files. */
+    char log_path[1300];
+    snprintf(log_path, sizeof(log_path), "%s/host.log", paths->media_dir);
+    HANDLE log_handle = CreateFileA(log_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (log_handle != INVALID_HANDLE_VALUE) {
+        char header[1024];
+        int n = snprintf(header, sizeof(header), "easyj2me host launch\r\n java: %s\r\n classpath: %s\r\n",
+                         paths->java_bin, paths->classpath);
+        DWORD written = 0;
+        if (n > 0) WriteFile(log_handle, header, (DWORD)n, &written, NULL);
+    }
+
     char cmd[4096];
     size_t used = 0;
     cmd[0] = '\0';
@@ -321,8 +336,8 @@ bool host_start(const HostPaths *paths, HostStatus *status)
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE;
-    si.hStdOutput = out_write;
-    si.hStdError = out_write;
+    si.hStdOutput = (log_handle != INVALID_HANDLE_VALUE) ? log_handle : out_write;
+    si.hStdError = (log_handle != INVALID_HANDLE_VALUE) ? log_handle : out_write;
     si.hStdInput = (in_null != INVALID_HANDLE_VALUE && in_null) ? in_null : NULL;
     PROCESS_INFORMATION pi;
     memset(&pi, 0, sizeof(pi));
@@ -332,6 +347,7 @@ bool host_start(const HostPaths *paths, HostStatus *status)
     snprintf(work, sizeof(work), "%s", paths->media_dir);
     BOOL ok = CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, work[0] ? work : NULL, &si, &pi);
     CloseHandle(out_write);
+    if (log_handle != INVALID_HANDLE_VALUE) CloseHandle(log_handle);
     if (in_null && in_null != INVALID_HANDLE_VALUE) CloseHandle(in_null);
     if (!ok) {
         CloseHandle(g_host.out_read);
@@ -359,10 +375,27 @@ bool host_start(const HostPaths *paths, HostStatus *status)
     argv[argc++] = main_class;
     argv[argc] = NULL;
     fflush(NULL);
+    /* Java output goes to <session>/host.log.  A pipe that nobody drains would
+     * eventually fill and block the JVM, and when the JVM cannot start at all
+     * its error text is the only clue the front end can show. */
+    char log_path[1300];
+    snprintf(log_path, sizeof(log_path), "%s/host.log", paths->media_dir);
+    int log_fd = open(log_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (log_fd >= 0) {
+        char header[1200];
+        int hn = snprintf(header, sizeof(header),
+                          "easyj2me host launch\n java: %s\n classpath: %s\n",
+                          paths->java_bin, paths->classpath);
+        if (hn > 0) {
+            ssize_t ignored = write(log_fd, header, (size_t)hn);
+            (void)ignored;
+        }
+    }
     pid_t pid = fork();
     if (pid < 0) {
         close(out_pipe[0]);
         close(out_pipe[1]);
+        if (log_fd >= 0) close(log_fd);
         snprintf(status->message, sizeof(status->message), "fork failed");
         return false;
     }
@@ -372,17 +405,33 @@ bool host_start(const HostPaths *paths, HostStatus *status)
             dup2(devnull, STDIN_FILENO);
             close(devnull);
         }
-        dup2(out_pipe[1], STDOUT_FILENO);
-        dup2(out_pipe[1], STDERR_FILENO);
+        if (log_fd >= 0) {
+            dup2(log_fd, STDOUT_FILENO);
+            dup2(log_fd, STDERR_FILENO);
+        } else {
+            dup2(out_pipe[1], STDOUT_FILENO);
+            dup2(out_pipe[1], STDERR_FILENO);
+        }
         close(out_pipe[0]);
         close(out_pipe[1]);
+        if (log_fd > 2) close(log_fd);
         if (paths->media_dir[0]) {
             if (chdir(paths->media_dir) != 0) { /* keep the inherited directory */ }
         }
         execv(paths->java_bin, argv);
+        {
+            char failure[1024];
+            int n = snprintf(failure, sizeof(failure), "execv(%s) failed: %s\n",
+                             paths->java_bin, strerror(errno));
+            if (n > 0) {
+                ssize_t ignored = write(STDERR_FILENO, failure, (size_t)n);
+                (void)ignored;
+            }
+        }
         _exit(127);
     }
     close(out_pipe[1]);
+    if (log_fd >= 0) close(log_fd);
     g_host.out_fd = out_pipe[0];
     g_host.pid = (int)pid;
 #endif
@@ -403,6 +452,72 @@ bool host_start(const HostPaths *paths, HostStatus *status)
         easy_sleep_ms(4);
     }
     return true;
+}
+
+/* Copies the interesting part of <session>/host.log as one line (newlines
+ * become " | ") so the front end can show why the Java runtime did not start.
+ * The launch header (java path / classpath) is skipped: those lines are long
+ * and never the reason, and the toast can only show a single short line. */
+void host_log_tail(char *out, size_t out_size)
+{
+    if (!out || out_size == 0) return;
+    out[0] = '\0';
+    char path[1300];
+    snprintf(path, sizeof(path), "%s/host.log", g_host.media_dir);
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    if (size < 0) size = 0;
+    char raw[1200];
+    long want = size > (long)sizeof(raw) - 1 ? (long)sizeof(raw) - 1 : size;
+    long start = size - want;
+    fseek(f, start, SEEK_SET);
+    size_t n = fread(raw, 1, (size_t)want, f);
+    fclose(f);
+    raw[n] = '\0';
+
+    /* Keep the non-header lines, dropping the first (possibly partial) line
+     * when the read started in the middle of the file. */
+    char filtered[1000];
+    size_t fo = 0;
+    const char *p = raw;
+    bool first = start > 0;
+    while (*p && fo + 2 < sizeof(filtered)) {
+        const char *e = strchr(p, '\n');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        if (len > 0 && p[len - 1] == '\r') --len;
+        bool header = (len >= 20 && strncmp(p, "easyj2me host launch", 20) == 0) ||
+                      (len >= 6 && strncmp(p, " java:", 6) == 0) ||
+                      (len >= 11 && strncmp(p, " classpath:", 11) == 0);
+        if (!first && !header && len > 0) {
+            if (fo) filtered[fo++] = '\n';
+            size_t copy = len;
+            if (fo + copy >= sizeof(filtered)) copy = sizeof(filtered) - fo - 1;
+            memcpy(filtered + fo, p, copy);
+            fo += copy;
+        }
+        first = false;
+        if (!e) break;
+        p = e + 1;
+    }
+    filtered[fo] = '\0';
+
+    size_t o = 0;
+    for (size_t i = 0; i < fo && o + 1 < out_size; ++i) {
+        char c = filtered[i];
+        if (c == '\n' || c == '\r') {
+            if (o == 0 || out[o - 1] == ' ') continue;
+            if (o + 4 >= out_size) break;
+            out[o++] = ' ';
+            out[o++] = '|';
+            out[o++] = ' ';
+        } else {
+            out[o++] = c;
+        }
+    }
+    out[o] = '\0';
+    while (o > 0 && (out[o - 1] == ' ' || out[o - 1] == '\t')) out[--o] = '\0';
 }
 
 void host_stop(void)

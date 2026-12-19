@@ -16,12 +16,11 @@ four 60 px rows with a two-line hint footer, and the overlays use full-height 60
 Larger displays scale every design unit proportionally (`ui->scale`), so text stays sharp at
 1024x768 and above.
 
-The icon is the hand-made `assets/icon-user.png`: an orange tile with a dark navy rounded card
-holding the white coffee-cup glyph, and **EasyJ2me** underneath.  Its rounded corners are flattened
-to a full-bleed square by `scripts/normalize_icon.py` into `store/icon.png` (the Store rounds
-launcher corners itself).  `scripts/make_art.py` reads that icon for the cover and preview sizes;
-the in-app header mark (`draw_logo` in `ui.c`) echoes the same orange / navy / white cup design.
-`scripts/icon_design.py` is only the fallback generator when no `icon.png` exists.
+the hand-made `assets/icon-user.png`: an orange gradient tile with the dark navy coffee-cup glyph (steam, cup, handle, saucer) drawn directly on it and **EasyJ2me** in navy underneath; no card, no phone.
+The Store copy `store/icon.png` is the same 512x512 artwork as a full-bleed PNG; `scripts/make_art.py` reads it for
+the cover and preview sizes, and the in-app header mark (`draw_logo` in `ui.c`) echoes the same orange /
+navy coffee-cup design. `scripts/normalize_icon.py` is only needed when a source icon has rounded transparent
+corners; `scripts/icon_design.py` is the old fallback when no `store/icon.png` exists.
 
 ## What is in the box
 
@@ -103,6 +102,13 @@ scripts/dev.sh package         # dist/<id>-<version>-aarch64-unknown-linux-gnu-l
 `scripts/dev.py` is the same entry point on hosts without a POSIX shell.  Optional environment
 variables: `ZIG`, `JAVA_HOME` (a JDK 8 for compiling the host), `SDL2_INCLUDE`, `SDL2_DLL`,
 `GIZLET_SDL2_LIB`, `MKSQUASHFS`.
+
+## When a game does not start
+
+The bundled Java host writes its stdout/stderr to `<save_dir>/session/host.log`; if it exits before its
+first frame, the failing message (for example a JVM error or a missing library) is appended to the
+"Java runtime did not start" toast and the full log is copied to `<save_dir>/host.log`. Send that
+text when reporting a launch failure.
 
 ## Verification status
 

@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.2.1"
+#define EASYJ2ME_VERSION "1.2.2"
 #define MAX_PATH_LEN 1024
 #define FAVORITES_MAX 16384
 /* 8-way pad synthesis: the D-pad and the left stick are merged into one
@@ -771,6 +771,25 @@ static void app_take_frame(App *app)
 
 /* Waits for the host status while pumping events so the loading screen stays
  * responsive; the call is bounded by max_wait_ms. */
+/* Keeps the Java log of the failed launch beside the settings so it can be
+ * inspected later (the inline message is shortened to fit the toast). */
+static void app_copy_host_log(App *app)
+{
+    char from[1300];
+    snprintf(from, sizeof(from), "%s/host.log", host_media_dir());
+    char to[MAX_PATH_LEN + 24];
+    snprintf(to, sizeof(to), "%s/host.log", app->save_dir);
+    FILE *in = fopen(from, "rb");
+    if (!in) return;
+    FILE *out = fopen(to, "wb");
+    if (!out) { fclose(in); return; }
+    char buffer[4096];
+    size_t n;
+    while ((n = fread(buffer, 1, sizeof(buffer), in)) > 0) fwrite(buffer, 1, n, out);
+    fclose(in);
+    fclose(out);
+}
+
 static bool app_wait_host_status(App *app, Uint32 max_wait_ms)
 {
     Uint64 deadline = SDL_GetTicks64() + max_wait_ms;
@@ -781,8 +800,16 @@ static bool app_wait_host_status(App *app, Uint32 max_wait_ms)
             return true;
         }
         if (!host_running()) {
-            snprintf(app->host_error, sizeof(app->host_error), "%s",
-                     tr(app->english, "Java 运行时未能启动", "the Java runtime did not start"));
+            char tail[200];
+            host_log_tail(tail, sizeof(tail));
+            if (tail[0]) {
+                snprintf(app->host_error, sizeof(app->host_error), "%s: %s",
+                         tr(app->english, "Java 运行时未能启动", "the Java runtime did not start"), tail);
+            } else {
+                snprintf(app->host_error, sizeof(app->host_error), "%s",
+                         tr(app->english, "Java 运行时未能启动", "the Java runtime did not start"));
+            }
+            app_copy_host_log(app);
             return false;
         }
         SDL_Event ev;
@@ -793,6 +820,7 @@ static bool app_wait_host_status(App *app, Uint32 max_wait_ms)
     }
     snprintf(app->host_error, sizeof(app->host_error), "%s",
              tr(app->english, "启动超时", "the game did not start in time"));
+    app_copy_host_log(app);
     return false;
 }
 
