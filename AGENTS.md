@@ -66,6 +66,9 @@ default lives at `/home/EasyJ2me` (created when missing and used if writable), e
 - `start.txt` (written by `host_write_start_file`):
   `WIDTH\t<n>`, `HEIGHT\t<n>`, `WORK\t<game dir>`, `PATH\t<absolute jar path>` — one field per line
   so spaces/tabs in paths can never shift columns.
+- `input.bin` is opened lazily by `host_open_input()` (also from `host_append_input()`): the
+  JVM may create it long after the fork on a slow handheld, and host_start only waits 400 ms now.
+  Before this, in-game keys were silently dropped when input_fd was still -1.
 - `input.bin` — appended by `host_send_key()` as `K + <keycode>\n` / `K - <keycode>\n` (space separated)
   and flushed with `_commit`/`fsync`.  The Java host keeps a byte offset and consumes only complete
   lines; it never truncates the file (that raced and swallowed commands).

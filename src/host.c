@@ -45,6 +45,8 @@ typedef struct HostState {
 
 static HostState g_host;
 
+static bool host_open_input(void);
+
 #ifdef _WIN32
 static void append_quoted(char *dst, size_t cap, size_t *used, const char *arg);
 #endif
@@ -452,14 +454,8 @@ bool host_start(const HostPaths *paths, HostStatus *status)
 
     /* Input is appended once the host has created input.bin. */
     char path[1200];
-    snprintf(path, sizeof(path), "%s/input.bin", g_host.media_dir);
-    for (int i = 0; i < 1500 && g_host.input_fd < 0; ++i) {
-#ifdef _WIN32
-        g_host.input_fd = _open(path, _O_WRONLY | _O_APPEND | _O_BINARY);
-#else
-        g_host.input_fd = open(path, O_WRONLY | O_APPEND);
-#endif
-        if (g_host.input_fd >= 0) break;
+    for (int i = 0; i < 100 && g_host.input_fd < 0; ++i) {
+        if (host_open_input()) break;
         easy_sleep_ms(4);
     }
     return true;
@@ -763,9 +759,28 @@ void host_stop(void)
     g_host.running = false;
 }
 
+/* Opens <session>/input.bin for appending if that has not happened yet.
+ * host_start() only tries for a short while after the fork: on a slow handheld
+ * the JVM can take many seconds before it creates input.bin.  Opening lazily
+ * on the first send means key presses still work when that window was missed
+ * (before this, every in-game key was silently dropped on such devices). */
+static bool host_open_input(void)
+{
+    if (g_host.input_fd >= 0) return true;
+    if (!g_host.media_dir[0]) return false;
+    char path[1300];
+    snprintf(path, sizeof(path), "%s/input.bin", g_host.media_dir);
+#ifdef _WIN32
+    g_host.input_fd = _open(path, _O_WRONLY | _O_APPEND | _O_BINARY);
+#else
+    g_host.input_fd = open(path, O_WRONLY | O_APPEND);
+#endif
+    return g_host.input_fd >= 0;
+}
+
 static bool host_append_input(const char *line)
 {
-    if (g_host.input_fd < 0) return false;
+    if (g_host.input_fd < 0 && !host_open_input()) return false;
     char buffer[HOST_LINE_MAX];
     int n = snprintf(buffer, sizeof(buffer), "%s\n", line);
     if (n <= 0 || n >= (int)sizeof(buffer)) return false;
