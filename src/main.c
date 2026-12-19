@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.3"
+#define EASYJ2ME_VERSION "1.5.4"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -117,6 +117,8 @@ typedef struct App {
     char starting_rel[512];
     bool host_wait_start;          /* host launched, waiting for session files (non-blocking) */
     Uint64 host_wait_deadline;
+    Uint64 frames_taken;           /* frames read from the Java host (diagnostic) */
+    Uint64 last_frame_ms;
     bool key_ack_pending;          /* diagnostic: waiting for Java's EASYKEY ack */
     Uint64 key_ack_deadline;
     int key_ack_key;
@@ -913,6 +915,8 @@ static void app_take_frame(App *app)
         app->lcd_height = h > 0 ? h : HOST_LCD_HEIGHT;
         app->frame_dirty = true;
         app->dirty = true;
+        app->frames_taken++;
+        app->last_frame_ms = SDL_GetTicks64();
     }
 }
 
@@ -2227,8 +2231,8 @@ static void app_tick_maintenance(App *app)
         if (acked > app->key_ack_base) {
             app->key_ack_pending = false;
             char message[200];
-            snprintf(message, sizeof(message), "Java 已收到按键 %d（帧 %d）", app->key_ack_key,
-                     host_log_count("EASYFRAME "));
+            snprintf(message, sizeof(message), "Java 已收到按键 %d（已收帧 %llu，心跳 %d）", app->key_ack_key,
+                     (unsigned long long)app->frames_taken, host_log_count("EASYFRAME "));
             app_set_toast(app, message, 1500);
             app->dirty = true;
         } else if (host_log_count("input error") > 0) {
@@ -2242,8 +2246,8 @@ static void app_tick_maintenance(App *app)
         } else if (SDL_GetTicks64() >= app->key_ack_deadline) {
             app->key_ack_pending = false;
             char message[200];
-            snprintf(message, sizeof(message), "Java 未收到按键 %d（帧 %d）", app->key_ack_key,
-                     host_log_count("EASYFRAME "));
+            snprintf(message, sizeof(message), "Java 未收到按键 %d（已收帧 %llu，心跳 %d）", app->key_ack_key,
+                     (unsigned long long)app->frames_taken, host_log_count("EASYFRAME "));
             app_set_toast(app, message, 2000);
             app->dirty = true;
         }

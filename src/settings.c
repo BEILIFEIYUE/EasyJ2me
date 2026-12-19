@@ -40,8 +40,8 @@ void settings_reset_mappings(Settings *settings)
     settings->mapping[PAD_LSTICK_LEFT] = J2ME_TARGET_KEY_4;
     settings->mapping[PAD_LSTICK_RIGHT] = J2ME_TARGET_KEY_6;
     settings->mapping[PAD_L3] = J2ME_TARGET_KEY_5;
-    settings->mapping[PAD_L1] = J2ME_TARGET_STAR;
-    settings->mapping[PAD_R1] = J2ME_TARGET_POUND;
+    settings->mapping[PAD_L1] = J2ME_TARGET_KEY_1;
+    settings->mapping[PAD_R1] = J2ME_TARGET_KEY_3;
     settings->mapping[PAD_L2] = J2ME_TARGET_KEY_7;
     settings->mapping[PAD_R2] = J2ME_TARGET_KEY_9;
     settings->mapping[PAD_RSTICK_LEFT] = J2ME_TARGET_STAR;
@@ -152,6 +152,11 @@ bool settings_load(Settings *settings, const char *path)
         if (settings->mapping[PAD_RSTICK_LEFT] == J2ME_TARGET_KEY_7) settings->mapping[PAD_RSTICK_LEFT] = J2ME_TARGET_STAR;
         if (settings->mapping[PAD_RSTICK_RIGHT] == J2ME_TARGET_KEY_9) settings->mapping[PAD_RSTICK_RIGHT] = J2ME_TARGET_POUND;
     }
+    if (mapping_version < 3) {
+        /* v1.5.4: L1/R1 default to the 1 and 3 number keys (were * and #). */
+        if (settings->mapping[PAD_L1] == J2ME_TARGET_STAR) settings->mapping[PAD_L1] = J2ME_TARGET_KEY_1;
+        if (settings->mapping[PAD_R1] == J2ME_TARGET_POUND) settings->mapping[PAD_R1] = J2ME_TARGET_KEY_3;
+    }
     return true;
 }
 
@@ -168,7 +173,7 @@ bool settings_save(const Settings *settings, const char *path)
     fprintf(file, "frame_rate=%d\n", settings->frame_rate);
     fprintf(file, "phone=%d\n", settings->phone);
     fprintf(file, "volume=%d\n", settings->volume);
-    fprintf(file, "mapping_version=%d\n", 2);
+    fprintf(file, "mapping_version=%d\n", 3);
     fprintf(file, "data_dir=%s\n", settings->data_dir);
     fprintf(file, "last_jar=%s\n", settings->last_jar);
     for (int i = 0; i < MAP_SOURCE_COUNT; ++i) {

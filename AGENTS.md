@@ -12,7 +12,7 @@
   `controller_button_to_pad()` maps them identity.  `GIZLET_SWAP_AB=1` still swaps both for cards
   that report the pre-update layout.
 - **Default key map** (`settings_reset_mappings`): Y=left softkey, A=right softkey, B=OK, X=0,
-  D-pad=arrows, left stick=2/4/6/8, L3=5, L1=*, R1=#, L2=7, R2=9, right stick left/right=* and # (up/down unmapped).
+  D-pad=arrows, left stick=2/4/6/8, L3=5, L1=1, R1=3, L2=7, R2=9, right stick left/right=* and # (up/down unmapped).
   Keys are JDK AWT key codes (FreeJ2ME's original input tables): Enter=0x0D for OK, arrows 0x26/0x28/
   0x25/0x27, digits '0'..'9', Q/W softkeys, E/R for * and #.
 - **No synthesized buttons.** Gameplay forwards exactly the targets of held physical inputs.  The
@@ -44,7 +44,7 @@ through `app_apply_dir_state` / `logic_direction_keys`:
 - The right stick stays available for the key mapping (no directions): its axis sectors are sent
   through app_send_source as PAD_RSTICK_LEFT/RIGHT (and UP/DOWN if mapped).  `settings_load()`
   migrates the old default map (L2=1, R2=3, right stick 7/9) to the new one only when the saved
-  values are still the old defaults (`mapping_version` < 2).
+  values are still the old defaults (`mapping_version` < 2 / < 3).
 - While an overlay (program menu, confirm dialog) is open, directions go to the
   menu again; `app_release_all_sources` clears both the logical set and the keys.
 

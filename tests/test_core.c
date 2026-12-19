@@ -33,6 +33,8 @@ static void test_settings_defaults_and_roundtrip(void)
     CHECK(settings_selected_mapping(&s, PAD_B) == J2ME_TARGET_OK, "B sends OK by default");
     CHECK(settings_selected_mapping(&s, PAD_DPAD_UP) == J2ME_TARGET_UP, "D-pad up sends up");
     CHECK(settings_selected_mapping(&s, PAD_LSTICK_RIGHT) == J2ME_TARGET_KEY_6, "left stick right sends 6");
+    CHECK(s.mapping[PAD_L1] == J2ME_TARGET_KEY_1 && s.mapping[PAD_R1] == J2ME_TARGET_KEY_3,
+          "L1/R1 default to the 1 and 3 number keys");
     CHECK(s.mapping[PAD_L2] == J2ME_TARGET_KEY_7 && s.mapping[PAD_R2] == J2ME_TARGET_KEY_9,
           "L2/R2 default to the 7 and 9 number keys");
     CHECK(s.mapping[PAD_RSTICK_LEFT] == J2ME_TARGET_STAR && s.mapping[PAD_RSTICK_RIGHT] == J2ME_TARGET_POUND,

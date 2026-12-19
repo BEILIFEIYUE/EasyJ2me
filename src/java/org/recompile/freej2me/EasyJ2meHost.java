@@ -414,7 +414,7 @@ public class EasyJ2meHost
 				seqFile.write(sequence);
 			}
 			// diagnostic heartbeat: hostLoop is alive and writing frames
-			if ((sequence & 0x3F) == 0)
+			if ((sequence & 0x07) == 0)
 			{
 				System.out.println("EASYFRAME " + sequence);
 				System.out.flush();
