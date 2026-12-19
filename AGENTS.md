@@ -325,3 +325,10 @@ first release; do not promote to stable without the player's approval.  Never co
   store/about.zh-CN.md, UI About overlay lines, README intro): no EasyMrp mentions, no bundled/no-games/
   changelog style sentences - just what the app is and does.  Version 1.6.0, promoted to the stable channel
   (first formal release) after a dev upload.
+
+- v1.6.1: removed the remaining test/diagnostic hooks: EASYJ2ME_PROFILE (native EASYPROFN block, Java EASYPROF
+  timing + EASYHOT stack sampler + PROF flag), EASYJ2ME_AUTOSTART, EASYJ2ME_DEBUG_PATHS/bundle_debug prints,
+  g_render_count, and the unconditional Java 'EASYJ2ME rms probe...' / 'RMS dir fallback' printlns (the RMS
+  probe/fallback logic stays, only the prints are gone).  hostLoop simplified (no prof accumulators).
+  Kept: the EASYJ2ME {...} status line and host.log header (host_status_error depends on them), silent developer
+  env overrides EASYJ2ME_JAVA/DATA_DIR/JAVA_OPTS/FONT/WINDOW, and the --capture-* preview options.

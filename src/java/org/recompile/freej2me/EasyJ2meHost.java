@@ -194,7 +194,6 @@ public class EasyJ2meHost
 		}, "easyj2me-host");
 		loop.setPriority(Thread.MAX_PRIORITY);
 		loop.setDaemon(true);
-		if (PROF) startProfiler();
 		loop.start();
 
 		java.net.URL url;
@@ -245,19 +244,13 @@ public class EasyJ2meHost
 				boolean ok = test.createNewFile();
 				if (ok) ok = test.delete();
 				if (ok && probe.isDirectory()) base = target.getAbsolutePath();
-				System.out.println("EASYJ2ME rms probe: " + probe.getAbsolutePath() + " ok=" + ok
-						+ " canWrite=" + probe.canWrite());
 			}
-			catch (Throwable t)
-			{
-				System.out.println("EASYJ2ME rms probe failed: " + t);
-			}
+			catch (Throwable t) { }
 			if (base == null)
 			{
 				File fb = new File(dataDir.getAbsoluteFile().getParentFile(), "j2me-data");
 				fb.mkdirs();
 				base = fb.getAbsolutePath();
-				System.out.println("EASYJ2ME RMS dir fallback: " + base);
 			}
 			String dp = base;
 			if (!dp.endsWith(File.separator)) dp += File.separator;
@@ -298,113 +291,27 @@ public class EasyJ2meHost
 		return s;
 	}
 
-	/** Set EASYJ2ME_PROFILE=1 to print hostLoop timing summaries to host.log. */
-	private static final boolean PROF = System.getenv("EASYJ2ME_PROFILE") != null;
-
-	// ---- PROF only: statistical sampler (EASYJ2ME_PROFILE=1) -------------------
-	private static volatile boolean profRun = false;
-	private static final java.util.HashMap<String, Integer> profHits = new java.util.HashMap<String, Integer>();
-
-	private static void startProfiler()
-	{
-		profRun = true;
-		Thread pt = new Thread(new Runnable()
-		{
-			public void run()
-			{
-				while (profRun)
-				{
-					try
-					{
-						java.util.Map<Thread, StackTraceElement[]> all = Thread.getAllStackTraces();
-						java.util.HashMap<String, Integer> local = new java.util.HashMap<String, Integer>();
-						for (java.util.Map.Entry<Thread, StackTraceElement[]> e : all.entrySet())
-						{
-							Thread th = e.getKey();
-							if (th == Thread.currentThread()) continue;
-							String nm = th.getName();
-							if ("easyj2me-host".equals(nm) || "Signal Dispatcher".equals(nm)
-									|| "Finalizer".equals(nm) || "Reference Handler".equals(nm)
-									|| "Java2D Disposer".equals(nm)) continue;
-							StackTraceElement[] st = e.getValue();
-							if (st.length == 0) continue;
-							StackTraceElement f = st[0];
-							String key = nm + " | " + f.getClassName() + "." + f.getMethodName() + ":" + f.getLineNumber();
-							Integer old = local.get(key);
-							local.put(key, old == null ? 1 : old + 1);
-						}
-						synchronized (profHits)
-						{
-							for (java.util.Map.Entry<String, Integer> e : local.entrySet())
-							{
-								Integer old = profHits.get(e.getKey());
-								profHits.put(e.getKey(), old == null ? e.getValue() : old + e.getValue());
-							}
-						}
-						Thread.sleep(20);
-					}
-					catch (Throwable t) { }
-				}
-			}
-		}, "easyj2me-prof");
-		pt.setDaemon(true);
-		pt.start();
-	}
-
-	private static void profPrintHits()
-	{
-		java.util.List<java.util.Map.Entry<String, Integer>> list;
-		synchronized (profHits)
-		{
-			list = new java.util.ArrayList<java.util.Map.Entry<String, Integer>>(profHits.entrySet());
-			profHits.clear();
-		}
-		final java.util.List<java.util.Map.Entry<String, Integer>> fList = list;
-		java.util.Collections.sort(list, new java.util.Comparator<java.util.Map.Entry<String, Integer>>()
-		{
-			public int compare(java.util.Map.Entry<String, Integer> a, java.util.Map.Entry<String, Integer> b)
-			{
-				return b.getValue().compareTo(a.getValue());
-			}
-		});
-		System.out.println("EASYHOT begin samples=" + list.size());
-		for (int i = 0; i < list.size() && i < 14; i++)
-			System.out.println("   " + list.get(i).getValue() + "  " + list.get(i).getKey());
-		System.out.println("EASYHOT end");
-		System.out.flush();
-	}
-
 	private static void hostLoop()
 	{
 		long nextFrameNs = System.nanoTime();
-		long profStart = System.nanoTime();
-		long accDrain = 0, accPump = 0, accFrame = 0, accSleep = 0;
-		int profIters = 0, profFrames = 0;
 		while (true)
 		{
-			long t0 = System.nanoTime();
 			try
 			{
 				drainInput();
-				long t1 = System.nanoTime();
 				PlatformPlayer.pumpAudio();
-				long t2 = System.nanoTime();
 				if (framePending)
 				{
 					framePending = false;
 					writeFrame();
-					profFrames++;
 				}
-				long t3 = System.nanoTime();
-				if (PROF) { accDrain += t1 - t0; accPump += t2 - t1; accFrame += t3 - t2; }
 			}
 			catch (Throwable t)
 			{
 				// A transient file or paint error must not stop the loop.
 			}
-			nextFrameNs += 4000000L;	// v1.5.21: 4 ms pace picks up repaints faster than 8 ms (measured 27→29-30 fps); 2 ms gave no more
+			nextFrameNs += 4000000L;	// pick up repaints promptly (v1.5.21: 8 ms -> 4 ms)
 			long sleep = nextFrameNs - System.nanoTime();
-			long ts0 = System.nanoTime();
 			if (sleep > 0)
 			{
 				try { Thread.sleep(sleep / 1000000L, (int)(sleep % 1000000L)); }
@@ -413,23 +320,6 @@ public class EasyJ2meHost
 			else
 			{
 				nextFrameNs = System.nanoTime();
-			}
-			if (PROF)
-			{
-				accSleep += System.nanoTime() - ts0;
-				profIters++;
-				if (System.nanoTime() - profStart >= 2000000000L)
-				{
-					System.out.println("EASYPROF iters=" + profIters + " frames=" + profFrames
-						+ " drain=" + (accDrain / 1000000L) + "ms pump=" + (accPump / 1000000L)
-						+ "ms writeFrame=" + (accFrame / 1000000L) + "ms sleep=" + (accSleep / 1000000L) + "ms");
-					System.out.flush();
-					profPrintHits();
-					profStart = System.nanoTime();
-					accDrain = accPump = accFrame = accSleep = 0;
-					profIters = 0;
-					profFrames = 0;
-				}
 			}
 		}
 	}

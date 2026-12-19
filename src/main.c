@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.6.0"
+#define EASYJ2ME_VERSION "1.6.1"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -91,7 +91,6 @@ typedef struct App {
     char data_dir[MAX_PATH_LEN];
     bool bundled_java;
     int bundle_error_kind; /* 0 ok, 1 missing runtime/jre.tar.gz, 2 unpack failed */
-    bool bundle_debug;
     char classpath[2600];
     char data_root[MAX_PATH_LEN];
     char default_data_root[MAX_PATH_LEN];
@@ -431,7 +430,6 @@ static int run_quiet(const char *command)
 /* Unpacks runtime/jre.tar.gz; returns true once bin/java exists. */
 static bool extract_bundled_runtime(App *app)
 {
-    app->bundle_debug = getenv("EASYJ2ME_DEBUG_PATHS") != NULL;
     char payload[MAX_PATH_LEN];
     char jre_dir[MAX_PATH_LEN];
     char java_path[MAX_PATH_LEN];
@@ -462,20 +460,17 @@ static bool extract_bundled_runtime(App *app)
             snprintf(cmd, sizeof(cmd), "\"%s\\bsdtar.exe\" -xzf \"%s\"", app->app_dir, payload);
             rc = run_quiet(cmd);
         }
-        if (app->bundle_debug) fprintf(stderr, "bundle: tar rc=%d\n", rc);
-#else
+    #else
         snprintf(cmd, sizeof(cmd), "tar -xzf \"%s\" --no-same-owner 2>/dev/null", payload);
         int rc = have_cwd ? easy_chdir(app->save_dir) : -1;
         if (rc == 0) rc = run_quiet(cmd);
         if (rc != 0) run_quiet(cmd);
-        if (app->bundle_debug) fprintf(stderr, "bundle: tar rc=%d\n", rc);
-#endif
+    #endif
         if (have_cwd) easy_chdir(old_cwd);
     }
     if (!easy_java_exe_path(jre_dir, java_path, sizeof(java_path)) && !file_readable(java_path)) {
         app->bundle_error_kind = 2;
-        if (app->bundle_debug) fprintf(stderr, "bundle: no java in %s\n", jre_dir);
-        return false;
+            return false;
     }
 #ifndef _WIN32
     snprintf(cmd, sizeof(cmd), "chmod 755 \"%s\" >/dev/null 2>&1", java_path);
@@ -767,12 +762,6 @@ static void app_check_runtime(App *app)
     char api_jar[MAX_PATH_LEN];
     join_path(api_jar, sizeof(api_jar), app->app_dir, "runtime/j2me-cli.jar");
     app->runtime_available = file_exists(app->java_bin) && file_exists(host_jar) && file_exists(api_jar);
-    app->bundle_debug = getenv("EASYJ2ME_DEBUG_PATHS") != NULL;
-    if (app->bundle_debug) {
-        fprintf(stderr, "paths: app=%s save=%s java=%s (bundled=%d) host=%s available=%d\n",
-                app->app_dir, app->save_dir, app->java_bin, (int)app->bundled_java, host_jar,
-                (int)app->runtime_available);
-    }
     if (!app->runtime_available) {
         snprintf(app->runtime_error, sizeof(app->runtime_error), "%s%s%s\n%s",
                  file_exists(app->java_bin) ? "" : tr(app->english, "缺少 Java 运行时；", "missing Java runtime; "),
@@ -1905,12 +1894,10 @@ static void audio_open(App *app)
 /* Rendering, loading and capture                                            */
 /* ------------------------------------------------------------------------- */
 
-static Uint64 g_render_count = 0;
 
 static void render_scene(App *app)
 {
     J2meUi *ui = &app->ui;
-    g_render_count++;
     int draw_w = app->window_width, draw_h = app->window_height;
     int out_w = draw_w, out_h = draw_h;
     if (!app->capture_mode && SDL_GetRendererOutputSize(app->renderer, &out_w, &out_h) == 0 && out_w > 0 && out_h > 0) {
@@ -2608,10 +2595,6 @@ int main(int argc, char *argv[])
     render_scene(&app);
     app.dirty = false;
 
-    if (getenv("EASYJ2ME_AUTOSTART") && app.programs.count > 0) {
-        app.logic.program_focus = 0;
-        app_start_program(&app, 0);
-    }
     Uint64 last_activity_ms = SDL_GetTicks64();
     while (app.running) {
         if (app.host_started && app.logic.screen == APP_SCREEN_RUNNING && app.logic.overlay == OVERLAY_NONE)
@@ -2675,20 +2658,6 @@ int main(int argc, char *argv[])
         if (app.dirty || startup_present) {
             render_scene(&app);
             app.dirty = false;
-        }
-        if (getenv("EASYJ2ME_PROFILE")) {
-            static Uint64 prof_t0 = 0, prof_r0 = 0, prof_i0 = 0, prof_last = 0;
-            Uint64 pn = SDL_GetTicks64();
-            if (prof_t0 == 0) { prof_t0 = pn; prof_r0 = g_render_count; prof_i0 = 0; prof_last = pn; }
-            if (pn - prof_last >= 2000) {
-                Uint64 total = pn - prof_t0;
-                fprintf(stderr, "EASYPROFN t=%llums iters=%llu renders=%llu (%.1f fps over window)\n",
-                        (unsigned long long)total, (unsigned long long)prof_i0,
-                        (unsigned long long)(g_render_count - prof_r0),
-                        (double)(g_render_count - prof_r0) * 1000.0 / (double)(pn - prof_last));
-                prof_last = pn; prof_r0 = g_render_count; prof_i0 = 0;
-            }
-            prof_i0++;
         }
     }
 
