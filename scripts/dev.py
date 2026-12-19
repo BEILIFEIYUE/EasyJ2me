@@ -371,8 +371,7 @@ def package_command(args: list[str]) -> int:
     exe = compile_aarch64()
     host_jar = ROOT / "build" / "easyj2me-host.jar"
     api_jar = ROOT / "build" / "j2me-cli.jar"
-    sample_jar = ROOT / "runtime" / "demo" / "BeanSaga.jar"
-    for required in (host_jar, api_jar, sample_jar):
+    for required in (host_jar, api_jar):
         if not required.is_file():
             raise SystemExit(f"missing {required}; run `dev.py jars` and `dev.py sample` first")
 
@@ -398,8 +397,6 @@ def package_command(args: list[str]) -> int:
     for note in sorted((ROOT / "licenses" / "runtime-java8").glob("*")):
         if note.is_file():
             shutil.copy2(note, stage_root / "licenses" / note.name)
-    (stage_root / "apps" / "j2me").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(sample_jar, stage_root / "apps" / "j2me" / "BeanSaga.jar")
     shutil.copy2(ROOT / "assets" / "fonts" / "EasyJ2meSans.ttf", stage_root / "assets" / "fonts" / "EasyJ2meSans.ttf")
 
     # runtime/jre.tar.gz = the bundled OpenJDK 8 (aarch64) runtime.  The app

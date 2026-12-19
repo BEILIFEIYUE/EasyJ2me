@@ -31,13 +31,27 @@ public class PlatformFont
 
 	public java.awt.Font awtFont;
 
+	private int height;
+	private int ascent;
+
 	public PlatformFont(Font font)
 	{
 		// We'll use SansSerif for both SYSTEM and PROPORTIONAL
 		String fontFace = java.awt.Font.SANS_SERIF;
 		if(font.getFace() == Font.FACE_MONOSPACE) { fontFace = java.awt.Font.MONOSPACED; }
 
-		awtFont = new java.awt.Font(fontFace, font.getStyle(), font.getPointSize());
+		// v1.5.22: font.getPointSize() is now the resolution-dependent target
+		// line height (J2ME Loader's SCREEN_SIZES/FONT_SIZES table).  Like
+		// J2ME Loader (paint.setTextSize(height * height / fontSpacing)) pick
+		// the AWT size so the resulting line height matches that target.
+		int target = font.getPointSize();
+		gc = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB).createGraphics();
+		gc.setFont(new java.awt.Font(fontFace, font.getStyle(), target));
+		int spacing = gc.getFontMetrics().getHeight();
+		if (spacing < 1) spacing = target < 1 ? 1 : target;
+		float px = (float)target * (float)target / (float)spacing;
+		if (px < 1f) px = 1f;
+		awtFont = new java.awt.Font(fontFace, font.getStyle(), 1).deriveFont(px);
 
 		// Standard java doesn't handle underlining the same way, so do it here
 		if((font.getStyle() & Font.STYLE_UNDERLINED) > 0)
@@ -48,9 +62,15 @@ public class PlatformFont
 			awtFont = awtFont.deriveFont(map);
 		}
 
-		gc = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB).createGraphics();
 		gc.setFont(awtFont);
+		java.awt.FontMetrics fm = gc.getFontMetrics();
+		height = fm.getHeight();
+		ascent = fm.getAscent();
 	}
+
+	public int getHeight() { return height; }
+
+	public int getAscent() { return ascent; }
 
 	public int stringWidth(String str)
 	{

@@ -17,6 +17,7 @@
 package javax.microedition.lcdui;
 
 import org.recompile.mobile.Mobile;
+import org.recompile.mobile.MobilePlatform;
 import org.recompile.mobile.PlatformFont;
 
 public final class Font
@@ -42,7 +43,21 @@ public final class Font
 	private int style;
 	private int size;
 
-	private static Font defaultFont = new Font(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_MEDIUM);
+	private static Font defaultFont = null;
+	private static int lastScreen = -1;
+	private static final Font[] fontCache = new Font[3 * 8 * 3];
+
+	/* v1.5.22: J2ME Loader's resolution-dependent font sizes.  The table is
+	 * indexed by the emulated LCD's longer side (its ScreenWidth/Height) with
+	 * three columns: small (SIZE_SMALL=8), medium (SIZE_MEDIUM=0), large
+	 * (SIZE_LARGE=16).  Above the last row the 320 values are used. */
+	private static final int[] SCREEN_SIZES = { 128, 176, 220, 320 };
+	private static final int[] FONT_SIZES = {
+		9, 13, 15,
+		13, 15, 20,
+		15, 18, 22,
+		18, 22, 26
+	};
 
 	public PlatformFont platformFont;
 
@@ -66,17 +81,36 @@ public final class Font
 
 	public int charWidth(char ch) { return stringWidth(String.valueOf(ch)); }
 
-	public int getBaselinePosition() { return convertSize(size); }
+	public int getBaselinePosition() { return platformFont.getAscent(); }
 
-	public static Font getDefaultFont() { return defaultFont; }
+	public static Font getDefaultFont()
+	{
+		ensureScreen();
+		if (defaultFont == null) defaultFont = new Font(FACE_SYSTEM, STYLE_PLAIN, SIZE_MEDIUM);
+		return defaultFont;
+	}
 
 	public int getFace() { return face; }
 
-	public static Font getFont(int fontSpecifier) { return defaultFont; }
+	public static Font getFont(int fontSpecifier) { return getDefaultFont(); }
 
-	public static Font getFont(int face, int style, int size) { return new Font(face, style, size); }
+	public static Font getFont(int face, int style, int size)
+	{
+		ensureScreen();
+		int fi = face == FACE_MONOSPACE ? 1 : face == FACE_PROPORTIONAL ? 2 : 0;
+		int zi = size == SIZE_SMALL ? 1 : size == SIZE_LARGE ? 2 : 0;
+		if (size != SIZE_SMALL && size != SIZE_MEDIUM && size != SIZE_LARGE) size = SIZE_MEDIUM;
+		int idx = (fi * 8 + (style & 7)) * 3 + zi;
+		Font f = fontCache[idx];
+		if (f == null)
+		{
+			f = new Font(face, style, size);
+			fontCache[idx] = f;
+		}
+		return f;
+	}
 
-	public int getHeight() { return convertSize(size); }
+	public int getHeight() { return platformFont.getHeight(); }
 
 	public int getSize() { return size; }
 
@@ -102,14 +136,35 @@ public final class Font
 		return stringWidth(str.substring(offset, offset+len));
 	}
 
+	private static int screenMax()
+	{
+		MobilePlatform p = Mobile.getPlatform();
+		if (p == null) return 0;
+		int m = Math.max(p.lcdWidth, p.lcdHeight);
+		return m > 0 ? m : 0;
+	}
+
+	private static void ensureScreen()
+	{
+		int s = screenMax();
+		if (s != lastScreen)
+		{
+			lastScreen = s;
+			defaultFont = null;
+			for (int i = 0; i < fontCache.length; i++) fontCache[i] = null;
+		}
+	}
+
+	/* Target line height in pixels for the current emulated LCD resolution. */
 	private int convertSize(int size)
 	{
-		switch(size)
+		int type = size == SIZE_SMALL ? 0 : size == SIZE_LARGE ? 2 : 1;
+		int screen = screenMax();
+		if (screen <= 0) screen = 320;
+		for (int i = 0; i < SCREEN_SIZES.length; i++)
 		{
-			case SIZE_LARGE  : return 14;
-			case SIZE_MEDIUM : return 12;
-			case SIZE_SMALL  : return 10;
-			default          : return 10;
+			if (SCREEN_SIZES[i] >= screen) return FONT_SIZES[i * 3 + type];
 		}
+		return FONT_SIZES[FONT_SIZES.length - 3 + type];
 	}
 }

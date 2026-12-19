@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.21"
+#define EASYJ2ME_VERSION "1.5.22"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -675,13 +675,20 @@ static void app_initialize_paths(App *app, const char *save_dir_arg)
 
     /* J2ME games are read from a writable folder the player controls:
      * EASYJ2ME_DATA_DIR, a -d/--data-dir argument, or the default directory.
-     * On Gizlet OS the default is the TF card's /media/tf1/EasyJ2me (created
-     * when missing).  If that is not writable (no card, desktop preview) it
-     * falls back to the old /home/EasyJ2me, then <save_dir>/j2me. */
+     * On Gizlet OS the candidates are tried in this order (v1.5.22):
+     *   /media/tf2/EasyJ2me  (the player's TF2 card)
+     *   /media/tf1/EasyJ2me  (TF1's GIZLETDATA partition, read-only bind mount)
+     *   /home/EasyJ2me
+     * Each is created when missing.  On Gizlet OS those two /media mounts are
+     * read-only to apps by design (Gizlet OS docs: TF2 folders are root 0755,
+     * /media/tf1 is a globally read-only bind mount), so mkdir/write usually
+     * fails there; an existing readable folder is still accepted (games can be
+     * read from it) and the writable data (RMS etc.) falls back to the session
+     * dir.  If none exists, <save_dir>/j2me is the final fallback. */
     bool device = getenv("GIZLET_APP_DIR") != NULL;
     if (device) {
-        static const char *const roots[] = { "/media/tf1/EasyJ2me", "/home/EasyJ2me" };
-        for (int r = 0; r < 2 && !app->default_data_root[0]; ++r) {
+        static const char *const roots[] = { "/media/tf2/EasyJ2me", "/media/tf1/EasyJ2me", "/home/EasyJ2me" };
+        for (int r = 0; r < 3 && !app->default_data_root[0]; ++r) {
             char probe[MAX_PATH_LEN];
             ensure_dir(roots[r]);
             if (!directory_exists(roots[r])) continue;
@@ -710,7 +717,7 @@ static void app_initialize_paths(App *app, const char *save_dir_arg)
         }
         if (!app->default_data_root[0]) {
             join_path(app->default_data_root, sizeof(app->default_data_root), app->save_dir, "j2me");
-        } else if (strcmp(app->default_data_root, "/media/tf1/EasyJ2me") == 0) {
+        } else if (strncmp(app->default_data_root, "/media/", 7) == 0) {
             migrate_legacy_jars_once(app, app->default_data_root);
         }
     } else {

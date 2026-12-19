@@ -304,3 +304,19 @@ first release; do not promote to stable without the player's approval.  Never co
   edits phone/volume; panel height 380.  Tests check that phone settings no longer touches frame_rate.
   Perf: Java hostLoop pace changed 8 ms -> 4 ms (nextFrameNs += 4000000L) - measured steady fps on 帝王三国
   27-29 -> ~29-32 (avg ~30).  2 ms pace gave no further gain (29.1) so 4 ms was kept.
+
+- v1.5.22: (a) Fonts now follow J2ME Loader's resolution table (Font.java, both freej2me-master/src/javax and api
+  copy): SCREEN_SIZES {128,176,220,320} x small/medium/large {9,13,15 / 13,15,20 / 15,18,22 / 18,22,26} px, chosen
+  by max(Mobile.getPlatform().lcdWidth,lcdHeight) (>320 -> last row).  Font.getFont now caches by face/style/size
+  and clears the cache when the LCD size changes; defaultFont is recreated per screen.  PlatformFont derives the
+  AWT size like J2ME Loader: probe size=target -> px = target*target/metricsHeight -> deriveFont(px); exposes
+  getHeight()/getAscent() used by Font.getHeight()/getBaselinePosition().  Verified with build/FontTest.java:
+  240x320 -> 18/22/26, 176x220 -> 15/18/22, 320x240 -> 18/22/26.
+  (b) bundled-game mentions removed: gizlet.toml description/descriptions, store/about.en/zh, ui.c About lines,
+  README; scripts/dev.py package no longer stages apps/j2me/BeanSaga.jar nor requires sample_jar.
+  (c) default data dir order now /media/tf2/EasyJ2me -> /media/tf1/EasyJ2me -> /home/EasyJ2me -> save_dir/j2me
+  (main.c roots[3]); migrate_legacy_jars_once runs for any /media/* default.  Gizlet OS reality: /media/tf1 is a
+  globally read-only bind mount (gizlet-mount-data), /media/tf2 FAT/exFAT is root 0755 (read-only to apps); only
+  the fs.external host-broker permission can mkdir on TF2 (not declared).  So mkdir usually fails -> existing
+  readable folder accepted as before, else next candidate; writable data (RMS) already falls back to session
+  via the v1.5.13 probe.

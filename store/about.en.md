@@ -3,9 +3,9 @@
 **Your own J2ME games, on the R36S handheld.**
 
 EasyJ2me is a gamepad-first J2ME (MIDP 2.0 / CLDC) game player for Gizlet OS, built from the
-FreeJ2ME emulator and styled after EasyMrp.  Put your `.jar` games in the J2ME folder (default
-`/media/tf1/EasyJ2me`), pick one in the library and play.  No commercial games are included; the bundled
-*Bean Saga* is an original demo written for this app.
+FreeJ2ME emulator and styled after EasyMrp.  Put your `.jar` games in the J2ME folder (on a handheld
+the default is `EasyJ2me` on the TF2 card, then TF1, then `/home/EasyJ2me`), pick one in the library
+and play.  No games are bundled: the library only shows the `.jar` files you put there.
 
 ## Features
 
@@ -17,8 +17,8 @@ FreeJ2ME emulator and styled after EasyMrp.  Put your `.jar` games in the J2ME f
   15 FPS).
 - **Key mapping** for every pad input: Y, A, B, X, D-pad, left/right sticks, L1/R1/L2/R2.  Gameplay
   sends only real mapped keys — never synthesized buttons.
-- **Phone & sound**: emulated phone key layout (Standard, Nokia, Siemens, Motorola), master volume
-  and frame pacing.
+- **Phone & sound**: emulated phone key layout (General, Nokia, Standard, Siemens, Motorola) and
+  master volume.  The frame-rate cap is set in Display settings.
 - **J2ME directory picker**: browse folders on the handheld and switch the game folder without
   leaving the app.  Games in the folder and its subfolders are listed automatically; X refreshes.
 - Ships its own OpenJDK 8 runtime (unpacked on first launch), so no separate Java install is
