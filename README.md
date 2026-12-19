@@ -135,19 +135,19 @@ non-ASCII game file names do not depend on the JVM's filename charset.
 - UI font: GizletSans subset bundled for fallback, see `assets/fonts/NOTICE.txt`.
 
 
-## Emulated phone screen size
+## Emulated screen size and per-game profiles
 
-Display settings has a **Screen size** row.  Its default, **AUTO**, lets the Java host look at the JAR
-for a resolution hint before the MIDlet is created: the file name (`... 320x240 ....jar`), manifest
-attributes whose name mentions screen / display / resolution / lcd (for example
-`Nokia-MIDlet-Original-Display-Size: 320, 240`), or a sibling `.jad` with the same base name.  When a
-hint is found the whole frame pipeline uses it; with no hint AUTO falls back to 240x320 (MIDP has no
-standard "preferred resolution" query, so a JAR without a hint cannot be detected).
+Display settings has a **Screen size** row cycling the presets (240x320 default, 320x240, 176x220,
+176x208, 128x160, 128x128, 208x208, 240x400, 352x416, 360x640, 640x360, 480x800, 800x480).  The
+chosen size is sent to the Java host in start.txt and used for the whole frame pipeline: `frame.raw`
+is w*h RGB565 with stride w, `frame.size` is written before `frame.seq` is bumped, and the native
+LCD texture is recreated when the size changes.  (The v1.3 JAR "AUTO" detection was removed again —
+it almost never found a hint.)
 
-The row can also be set by hand: 240x320, 320x240, 176x220, 176x208, 128x160, 128x128, 208x208,
-240x400, 352x416, 360x640, 640x360, 480x800, 800x480.  A manual choice always wins over hints.
-The chosen size is sent to the Java host in start.txt (AUTO adds `AUTO	1`); `frame.raw` is `w*h`
-RGB565 with stride `w`, `frame.size` is written before `frame.seq` is bumped, and the native LCD
-texture is recreated when the size changes.  The setting applies to the next game launch.
-`--lcd WxH` on the preview command line selects a manual preset directly (for captures/tests).
-
+The Y game menu has **游戏专属配置 / Game profile** below the favourite rows: [0] an enable switch,
+[1] Display settings, [2] Key mapping.  A profile is keyed by the JAR's relative path and stored in
+`<save_dir>/profiles.ini`.  With the switch OFF (default) the game uses the global Settings; with it
+ON the profile's display settings and key mapping are used when that game runs.  Editing opens the
+same display-settings / mapping screens, pointed at the profile's edit buffer; leaving the config
+menu commits and saves the profile.  `--lcd WxH` on the preview command line selects a global preset
+directly (captures/tests).

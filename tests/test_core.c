@@ -158,14 +158,58 @@ static void test_library_navigation_and_prompts(void)
     CHECK(logic.overlay == OVERLAY_NONE, "favourite action closes the game menu");
     logic_handle_button(&logic, PAD_A, false, &fx);
 
-    /* Row 2 opens the sort submenu; choosing "Name down" applies and saves. */
+    /* Row 2 is the per-game config: switch -> display settings -> key mapping. */
     logic_handle_button(&logic, PAD_Y, true, &fx);
     logic_handle_button(&logic, PAD_Y, false, &fx);
     for (int i = 0; i < 2; ++i) {
         logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
         logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
     }
-    CHECK(logic.program_menu_focus == 2, "two d-pad downs reach the sort row");
+    CHECK(logic.overlay == OVERLAY_PROGRAM_MENU && logic.program_menu_focus == 2,
+          "game-specific config row is below the favourite rows");
+    logic_handle_button(&logic, PAD_A, true, &fx);
+    CHECK(logic.overlay == OVERLAY_GAME_CONFIG && logic.game_config_focus == 0,
+          "game config opens on its switch row");
+    int enabled_before = logic.game_config_enabled;
+    logic_handle_button(&logic, PAD_A, false, &fx);
+    logic_handle_button(&logic, PAD_A, true, &fx);
+    CHECK(logic.game_config_enabled == !enabled_before, "A flips the per-game switch");
+    logic_handle_button(&logic, PAD_A, false, &fx);
+    logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
+    logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
+    CHECK(logic.game_config_focus == 1, "second row is display settings");
+    logic_handle_button(&logic, PAD_A, true, &fx);
+    CHECK(logic.overlay == OVERLAY_DISPLAY_SETTINGS && logic.overlay_back == OVERLAY_GAME_CONFIG,
+          "game-config display settings open");
+    logic_handle_button(&logic, PAD_A, false, &fx);
+    logic_handle_button(&logic, PAD_B, true, &fx);
+    CHECK(logic.overlay == OVERLAY_GAME_CONFIG, "B returns to the game config menu");
+    logic_handle_button(&logic, PAD_B, false, &fx);
+    logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
+    logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
+    CHECK(logic.game_config_focus == 2, "third row is key mapping");
+    logic_handle_button(&logic, PAD_A, true, &fx);
+    CHECK(logic.overlay == OVERLAY_MAPPING_LIST && logic.overlay_back == OVERLAY_GAME_CONFIG,
+          "game-config key mapping opens");
+    logic_handle_button(&logic, PAD_A, false, &fx);
+    logic_handle_button(&logic, PAD_B, true, &fx);
+    CHECK(logic.overlay == OVERLAY_GAME_CONFIG, "B returns from the game key mapping to the config menu");
+    logic_handle_button(&logic, PAD_B, false, &fx);
+    logic_handle_button(&logic, PAD_B, true, &fx);
+    CHECK(logic.overlay == OVERLAY_PROGRAM_MENU, "B leaves the game config menu");
+    logic_handle_button(&logic, PAD_B, false, &fx);
+    logic_handle_button(&logic, PAD_B, true, &fx);
+    CHECK(logic.overlay == OVERLAY_NONE, "B closes the game menu after the config detour");
+    logic_handle_button(&logic, PAD_B, false, &fx);
+
+    /* Row 3 opens the sort submenu; choosing "Name down" applies and saves. */
+    logic_handle_button(&logic, PAD_Y, true, &fx);
+    logic_handle_button(&logic, PAD_Y, false, &fx);
+    for (int i = 0; i < 3; ++i) {
+        logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
+        logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
+    }
+    CHECK(logic.program_menu_focus == 3, "three d-pad downs reach the sort row");
     logic_handle_button(&logic, PAD_A, true, &fx);
     CHECK(logic.overlay == OVERLAY_PROGRAM_SORT, "sort row opens the sort submenu");
     logic_handle_button(&logic, PAD_A, false, &fx);
@@ -175,10 +219,10 @@ static void test_library_navigation_and_prompts(void)
     CHECK(s.sort_mode == PROGRAM_SORT_NAME_DESC && logic.overlay == OVERLAY_NONE, "sort choice applies and closes");
     logic_handle_button(&logic, PAD_A, false, &fx);
 
-    /* Row 3 asks before deleting the focused JAR. */
+    /* Row 4 asks before deleting the focused JAR. */
     logic_handle_button(&logic, PAD_Y, true, &fx);
     logic_handle_button(&logic, PAD_Y, false, &fx);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
         logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
     }
@@ -223,24 +267,17 @@ static void test_library_navigation_and_prompts(void)
     /* mode (1) -> screen size (2) -> orientation (3) -> frame rate (4). */
     logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
     logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
-    CHECK(logic.display_focus == 2 && logic.settings->screen_size == SCREEN_SIZE_AUTO,
-          "display screen-size row is reachable and defaults to Auto");
+    CHECK(logic.display_focus == 2 && logic.settings->screen_size == SCREEN_SIZE_240X320,
+          "display screen-size row is reachable and defaults to 240x320");
     logic_handle_button(&logic, PAD_DPAD_RIGHT, true, &fx);
     logic_handle_button(&logic, PAD_DPAD_RIGHT, false, &fx);
-    CHECK(s.screen_size == SCREEN_SIZE_240X320, "right after Auto selects 240x320");
-    logic_handle_button(&logic, PAD_DPAD_RIGHT, true, &fx);
-    logic_handle_button(&logic, PAD_DPAD_RIGHT, false, &fx);
-    CHECK(s.screen_size == SCREEN_SIZE_320X240, "next right selects 320x240");
+    CHECK(s.screen_size == SCREEN_SIZE_320X240, "right selects 320x240");
     CHECK(settings_screen_width(s.screen_size) == 320 && settings_screen_height(s.screen_size) == 240,
           "320x240 preset reports its size");
-    CHECK(settings_screen_width(SCREEN_SIZE_AUTO) == 240 && settings_screen_height(SCREEN_SIZE_AUTO) == 320,
-          "Auto falls back to the 240x320 Java default when the JAR has no hint");
-    CHECK(settings_step_screen_size(SCREEN_SIZE_240X320, -1) == SCREEN_SIZE_AUTO,
-          "left from 240x320 reaches AUTO (the ring includes AUTO in both directions)");
-    CHECK(settings_step_screen_size(SCREEN_SIZE_AUTO, -1) == SCREEN_SIZE_CHOICE_COUNT - 1,
-          "left from AUTO goes to the last preset");
-    CHECK(settings_step_screen_size(SCREEN_SIZE_CHOICE_COUNT - 1, 1) == SCREEN_SIZE_AUTO,
-          "right from the last preset wraps to AUTO");
+    CHECK(settings_step_screen_size(SCREEN_SIZE_240X320, -1) == SCREEN_SIZE_CHOICE_COUNT - 1,
+          "left from the first preset wraps to the last");
+    CHECK(settings_step_screen_size(SCREEN_SIZE_CHOICE_COUNT - 1, 1) == SCREEN_SIZE_240X320,
+          "right from the last preset wraps to 240x320");
     for (int i = 0; i < 2; ++i) {
         logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
         logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);

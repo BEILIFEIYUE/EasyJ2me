@@ -324,6 +324,7 @@ static void open_root_menu(AppLogic *logic, LogicEffects *effects)
     release_all_keys(logic, effects);
     logic->overlay = OVERLAY_ROOT_MENU;
     logic->root_focus = 0;
+    logic->overlay_back = 0;
 }
 
 static void start_pressed(AppLogic *logic, LogicEffects *effects)
@@ -351,7 +352,7 @@ static void change_display_setting(AppLogic *logic, int field, int direction, Lo
     if (!s) return;
     if (field == 0) s->position = wrap_index(s->position + direction, DISPLAY_POSITION_COUNT);
     else if (field == 1) s->mode = wrap_index(s->mode + direction, DISPLAY_MODE_COUNT);
-    else if (field == 2) s->screen_size = settings_step_screen_size(s->screen_size, direction);
+    else if (field == 2) s->screen_size = wrap_index(s->screen_size + direction, SCREEN_SIZE_CHOICE_COUNT);
     else if (field == 3) s->orientation = wrap_index(s->orientation + direction, DISPLAY_ORIENTATION_COUNT);
     else s->frame_rate = wrap_index(s->frame_rate + direction, FRAME_RATE_CHOICE_COUNT);
     add_effect(effects, LOGIC_EFFECT_SAVE_SETTINGS, 0, 0);
@@ -364,8 +365,8 @@ static void handle_root(AppLogic *logic, int pad, LogicEffects *effects)
     else if (pad == PAD_B) logic->overlay = OVERLAY_NONE;
     else if (pad == PAD_A) {
         switch (logic->root_focus) {
-            case ROOT_DISPLAY: logic->overlay = OVERLAY_DISPLAY_SETTINGS; break;
-            case ROOT_MAPPING: logic->overlay = OVERLAY_MAPPING_LIST; break;
+            case ROOT_DISPLAY: logic->overlay_back = 0; logic->overlay = OVERLAY_DISPLAY_SETTINGS; break;
+            case ROOT_MAPPING: logic->overlay_back = 0; logic->overlay = OVERLAY_MAPPING_LIST; break;
             case ROOT_PHONE:
                 logic->phone_focus = 0;
                 logic->overlay = OVERLAY_PHONE_SETTINGS;
@@ -405,7 +406,10 @@ static void handle_display(AppLogic *logic, int pad, LogicEffects *effects)
     else if (pad == PAD_DPAD_DOWN) logic->display_focus = wrap_index(logic->display_focus + 1, DISPLAY_FIELD_COUNT);
     else if (pad == PAD_DPAD_LEFT) change_display_setting(logic, logic->display_focus, -1, effects);
     else if (pad == PAD_DPAD_RIGHT || pad == PAD_A) change_display_setting(logic, logic->display_focus, 1, effects);
-    else if (pad == PAD_B) logic->overlay = OVERLAY_ROOT_MENU;
+    else if (pad == PAD_B) {
+        logic->overlay = logic->overlay_back ? logic->overlay_back : OVERLAY_ROOT_MENU;
+        logic->overlay_back = 0;
+    }
 }
 
 static void open_mapping_picker(AppLogic *logic)
@@ -423,7 +427,10 @@ static void handle_mapping(AppLogic *logic, int pad, LogicEffects *effects)
     else if (pad == PAD_X) {
         settings_reset_mappings(logic->settings);
         add_effect(effects, LOGIC_EFFECT_SAVE_SETTINGS, 0, 0);
-    } else if (pad == PAD_B) logic->overlay = OVERLAY_ROOT_MENU;
+    } else if (pad == PAD_B) {
+        logic->overlay = logic->overlay_back ? logic->overlay_back : OVERLAY_ROOT_MENU;
+        logic->overlay_back = 0;
+    }
 }
 
 static void handle_picker(AppLogic *logic, int pad, LogicEffects *effects)
@@ -463,7 +470,37 @@ static void handle_phone(AppLogic *logic, int pad, LogicEffects *effects)
     }
 }
 
-#define PROGRAM_MENU_ITEMS 5
+/* 0/1 favourites, 2 game-specific config, 3 sort, 4 delete, 5 back. */
+#define PROGRAM_MENU_ITEMS 6
+
+/* Per-game configuration submenu: [0] enable switch, [1] display settings,
+ * [2] key mapping.  With the switch OFF the game uses the global settings. */
+#define GAME_CONFIG_ITEMS 3
+
+static void handle_game_config(AppLogic *logic, int pad, LogicEffects *effects)
+{
+    if (pad == PAD_DPAD_UP) {
+        logic->game_config_focus = wrap_index(logic->game_config_focus - 1, GAME_CONFIG_ITEMS);
+    } else if (pad == PAD_DPAD_DOWN) {
+        logic->game_config_focus = wrap_index(logic->game_config_focus + 1, GAME_CONFIG_ITEMS);
+    } else if (pad == PAD_B) {
+        logic->overlay = OVERLAY_PROGRAM_MENU;
+    } else if (logic->game_config_focus == 0 &&
+               (pad == PAD_A || pad == PAD_DPAD_LEFT || pad == PAD_DPAD_RIGHT)) {
+        logic->game_config_enabled = !logic->game_config_enabled;
+        add_effect(effects, LOGIC_EFFECT_SAVE_SETTINGS, 0, 0);
+    } else if (pad == PAD_A) {
+        if (logic->program_count <= 0) return;
+        logic->overlay_back = OVERLAY_GAME_CONFIG;
+        if (logic->game_config_focus == 1) {
+            logic->display_focus = 0;
+            logic->overlay = OVERLAY_DISPLAY_SETTINGS;
+        } else if (logic->game_config_focus == 2) {
+            logic->mapping_focus = 0;
+            logic->overlay = OVERLAY_MAPPING_LIST;
+        }
+    }
+}
 
 static void handle_program_menu(AppLogic *logic, int pad, LogicEffects *effects)
 {
@@ -483,11 +520,17 @@ static void handle_program_menu(AppLogic *logic, int pad, LogicEffects *effects)
                 }
                 break;
             case 2:
+                if (logic->program_count > 0) {
+                    logic->game_config_focus = 0;
+                    logic->overlay = OVERLAY_GAME_CONFIG;
+                }
+                break;
+            case 3:
                 logic->program_sort_focus = logic->settings && settings_valid_sort_mode(logic->settings->sort_mode)
                                                 ? logic->settings->sort_mode : PROGRAM_SORT_NAME_ASC;
                 logic->overlay = OVERLAY_PROGRAM_SORT;
                 break;
-            case 3:
+            case 4:
                 if (logic->program_count > 0) logic->overlay = OVERLAY_CONFIRM_DELETE_PROGRAM;
                 break;
             default:
@@ -557,6 +600,7 @@ static void handle_ui_press(AppLogic *logic, int pad, LogicEffects *effects)
         case OVERLAY_PROGRAM_MENU: handle_program_menu(logic, pad, effects); break;
         case OVERLAY_PROGRAM_SORT: handle_program_sort(logic, pad, effects); break;
         case OVERLAY_CONFIRM_DELETE_PROGRAM: handle_delete_program_confirm(logic, pad, effects); break;
+        case OVERLAY_GAME_CONFIG: handle_game_config(logic, pad, effects); break;
         default: break;
     }
 }

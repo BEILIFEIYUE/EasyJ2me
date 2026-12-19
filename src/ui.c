@@ -1001,7 +1001,7 @@ static const char *display_field_description(int field, bool en)
 {
     if (field == 0) return en ? "Vertical placement of the phone screen" : "手机画面在屏幕上的垂直位置";
     if (field == 1) return en ? "Fit keeps aspect; integers never overflow" : "自适应保持比例；整数缩放不超出屏幕";
-    if (field == 2) return en ? "Auto-detect JAR screen or pick one" : "自动识别 JAR 屏幕；也可手动指定";
+    if (field == 2) return en ? "Emulated phone screen size (next launch)" : "模拟手机屏幕分辨率（下次启动游戏生效）";
     if (field == 3) return en ? "Rotate the original phone picture" : "旋转原始手机画面";
     return en ? "Cap frame rate; Auto follows the game" : "限制画面帧率；自动则跟随游戏";
 }
@@ -1379,32 +1379,94 @@ static void render_overlay_program_menu(J2meUi *ui, const UiScene *scene)
     }
     ui_text_ellipsis(ui, x + 24.0f, y + 66.0f, FONT_CAPTION, PAL.muted, subtitle, w - 48.0f);
 
-    const char *labels_en[] = { "Add to favorites", "Remove from favorites", "Sort order", "Delete JAR", "Back" };
-    const char *labels_zh[] = { "添加收藏", "取消收藏", "排列方式", "删除游戏", "返回" };
-    const char *subs_en[] = { "Mark the focused game", "Unmark the focused game", "Name or size ordering",
-                              "Delete the focused .jar file", "Close this menu" };
-    const char *subs_zh[] = { "将当前游戏加入收藏", "从收藏中移除当前游戏", "按名称或大小排列",
-                              "永久删除当前 JAR 文件", "关闭游戏菜单" };
+    const char *labels_en[] = { "Add to favorites", "Remove from favorites", "Game profile", "Sort order", "Delete JAR", "Back" };
+    const char *labels_zh[] = { "添加收藏", "取消收藏", "游戏专属配置", "排列方式", "删除游戏", "返回" };
+    const char *subs_en[] = { "Mark the focused game", "Unmark the focused game", "Per-game screen size and key mapping",
+                              "Name or size ordering", "Delete the focused .jar file", "Close this menu" };
+    const char *subs_zh[] = { "将当前游戏加入收藏", "从收藏中移除当前游戏", "这个游戏专用的显示与按键设置",
+                              "按名称或大小排列", "永久删除当前 JAR 文件", "关闭游戏菜单" };
     bool has_program = programs && programs->count > 0;
-    float rows_y = y + 96.0f, row_h = 58.0f, gap = 4.0f;
-    for (int i = 0; i < 5; ++i) {
-        bool disabled = !has_program && (i == 0 || i == 1 || i == 3);
+    float rows_y = y + 92.0f, row_h = 52.0f, gap = 3.0f;
+    for (int i = 0; i < 6; ++i) {
+        bool disabled = !has_program && (i == 0 || i == 1 || i == 2 || i == 4);
         bool selected = logic->program_menu_focus == i;
         float ry = rows_y + i * (row_h + gap);
         SDL_Color bg = selected ? color_rgba(52, 45, 38, 248) : color_rgba(19, 34, 54, 236);
         SDL_Color border = selected ? color_rgba(255, 184, 77, 190) : color_rgba(45, 68, 98, 220);
         ui_round_outline(ui, x + 18.0f, ry, w - 36.0f, row_h, 10.0f, border, bg);
-        if (selected) ui_round_rect(ui, x + 18.0f, ry + 10.0f, 3.0f, row_h - 20.0f, 1.5f, PAL.accent);
-        ui_text_bold(ui, x + 36.0f, ry + 4.0f, FONT_BODY,
+        if (selected) ui_round_rect(ui, x + 18.0f, ry + 9.0f, 3.0f, row_h - 18.0f, 1.5f, PAL.accent);
+        ui_text_bold(ui, x + 36.0f, ry, FONT_BODY,
                      disabled ? PAL.faint : (selected ? PAL.accent_soft : PAL.text),
                      en ? labels_en[i] : labels_zh[i]);
-        ui_text_ellipsis(ui, x + 36.0f, ry + 30.0f, FONT_CAPTION, disabled ? PAL.faint : PAL.muted,
+        ui_text_ellipsis(ui, x + 36.0f, ry + 25.0f, FONT_CAPTION, disabled ? PAL.faint : PAL.muted,
                          en ? subs_en[i] : subs_zh[i], w - 88.0f);
-        ui_text_right(ui, x + w - 30.0f, ry + 12.0f, FONT_TITLE, selected && !disabled ? PAL.accent : PAL.faint, ">");
+        ui_text_right(ui, x + w - 30.0f, ry + 8.0f, FONT_TITLE, selected && !disabled ? PAL.accent : PAL.faint, ">");
     }
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
         { "A", text_zh_or_en(en, "确认", "Confirm") },
+        { "B", text_zh_or_en(en, "返回", "Back") },
+    };
+    draw_hints_centered(ui, x + w * 0.5f, y + h - 36.0f, hints, 3, FONT_CAPTION);
+}
+
+/* Per-game profile menu: [0] enable switch, [1] display settings, [2] key
+ * mapping.  With the switch OFF the game uses the system-wide settings. */
+static void render_overlay_game_config(J2meUi *ui, const UiScene *scene)
+{
+    bool en = ui->english;
+    const AppLogic *logic = scene->logic;
+    const ProgramList *programs = scene->programs;
+    float w = fminf(608.0f, ui->vw - 24.0f);
+    float h = fminf(464.0f, ui->vh - 16.0f);
+    float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
+    overlay_panel(ui, x, y, w, h, 20.0f);
+    ui_round_rect(ui, x + 22.0f, y + 16.0f, 30.0f, 4.0f, 2.0f, PAL.accent);
+    ui_text_bold(ui, x + 22.0f, y + 26.0f, FONT_TITLE, PAL.text,
+                 text_zh_or_en(en, "游戏专属配置", "Game profile"));
+    overlay_tag_right(ui, x + w - 22.0f, y + 28.0f, "PROFILE");
+    char sub[400];
+    if (programs && logic->program_focus >= 0 && logic->program_focus < programs->count)
+        snprintf(sub, sizeof(sub), "%s", programs->items[logic->program_focus].name);
+    else
+        snprintf(sub, sizeof(sub), "%s", text_zh_or_en(en, "没有可选的 J2ME 游戏", "No J2ME game selected"));
+    ui_text_ellipsis(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted, sub, w - 48.0f);
+
+    float rx = x + 20.0f, rw = w - 40.0f;
+    float rows_y = y + 96.0f, row_h = 64.0f, gap = 6.0f;
+    for (int i = 0; i < 3; ++i) {
+        float ry = rows_y + i * (row_h + gap);
+        bool selected = logic->game_config_focus == i;
+        SDL_Color bg = selected ? color_rgba(47, 43, 40, 250) : color_rgba(18, 33, 53, 235);
+        SDL_Color border = selected ? color_rgba(255, 184, 77, 190) : color_rgba(44, 67, 97, 220);
+        ui_round_outline(ui, rx, ry, rw, row_h, 12.0f, border, bg);
+        if (selected) ui_round_rect(ui, rx, ry + 12.0f, 4.0f, row_h - 24.0f, 2.0f, PAL.accent);
+        const char *label = i == 0 ? text_zh_or_en(en, "启用专属配置", "Use game profile")
+                          : i == 1 ? text_zh_or_en(en, "显示设置", "Display settings")
+                                   : text_zh_or_en(en, "按键映射", "Key mapping");
+        const char *desc = i == 0 ? text_zh_or_en(en, "关：使用系统默认设置", "Off: use the system defaults")
+                         : i == 1 ? text_zh_or_en(en, "屏幕尺寸、缩放、方向与帧率", "Screen size, scaling, orientation, frame rate")
+                                  : text_zh_or_en(en, "这个游戏专用的按键对应", "Buttons for this game");
+        ui_text_bold(ui, rx + 16.0f, ry + 4.0f, FONT_BODY, PAL.text, label);
+        if (i == 0) {
+            const char *value = logic->game_config_enabled ? text_zh_or_en(en, "开", "ON")
+                                                           : text_zh_or_en(en, "关", "OFF");
+            float vw = ui_text_width(ui, FONT_BODY, value);
+            float vx = rx + rw - 16.0f - vw;
+            ui_text(ui, vx - 30.0f, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, "<");
+            ui_text_bold(ui, vx, ry + 10.0f, FONT_BODY, selected ? PAL.accent : PAL.muted, value);
+            ui_text_right(ui, rx + rw - 16.0f, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, ">");
+            ui_text_ellipsis(ui, rx + 16.0f, ry + 36.0f, FONT_CAPTION, selected ? PAL.muted : PAL.faint,
+                             desc, rw - 32.0f);
+        } else {
+            ui_text_ellipsis(ui, rx + 16.0f, ry + 36.0f, FONT_CAPTION, selected ? PAL.muted : PAL.faint,
+                             desc, rw - 70.0f);
+            ui_text_right(ui, rx + rw - 16.0f, ry + 8.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, ">");
+        }
+    }
+    Hint hints[] = {
+        { "十字键", text_zh_or_en(en, "选择", "Select") },
+        { "A / 左右", text_zh_or_en(en, "更改", "Change") },
         { "B", text_zh_or_en(en, "返回", "Back") },
     };
     draw_hints_centered(ui, x + w * 0.5f, y + h - 36.0f, hints, 3, FONT_CAPTION);
@@ -1535,6 +1597,7 @@ void ui_draw_overlay(J2meUi *ui, const UiScene *scene)
         case OVERLAY_PROGRAM_MENU: render_overlay_program_menu(ui, scene); break;
         case OVERLAY_PROGRAM_SORT: render_overlay_program_sort(ui, scene); break;
         case OVERLAY_CONFIRM_DELETE_PROGRAM: render_overlay_delete_program(ui, scene); break;
+        case OVERLAY_GAME_CONFIG: render_overlay_game_config(ui, scene); break;
         default: break;
     }
 }

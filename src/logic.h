@@ -23,7 +23,8 @@ typedef enum OverlayKind {
     OVERLAY_CONFIRM_HOME,
     OVERLAY_PROGRAM_MENU,
     OVERLAY_PROGRAM_SORT,
-    OVERLAY_CONFIRM_DELETE_PROGRAM
+    OVERLAY_CONFIRM_DELETE_PROGRAM,
+    OVERLAY_GAME_CONFIG
 } OverlayKind;
 
 typedef enum LogicEffectKind {
@@ -88,6 +89,9 @@ typedef struct AppLogic {
     int program_focus;
     int program_menu_focus;
     int program_sort_focus;
+    int game_config_focus;      /* 0 enable switch, 1 display settings, 2 key mapping */
+    int game_config_enabled;    /* mirror of the focused game's profile switch */
+    int overlay_back;           /* where B returns from display/mapping (0 = root menu) */
     int phone_focus;            /* 0 phone layout, 1 volume, 2 frame rate */
     bool pad_down[PAD_COUNT];
     bool mapped_source_down[MAP_SOURCE_COUNT];

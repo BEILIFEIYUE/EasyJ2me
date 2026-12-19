@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.4.1"
+#define EASYJ2ME_VERSION "1.5.0"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -39,6 +39,22 @@
 #define DIR_GATE_MS 55
 #define DIR_NO_DIAG_MS 110
 #define DIR_FRAME_MS 16
+
+#define GAME_PROFILE_MAX 32
+
+/* Per-game configuration ("游戏专属配置"), keyed by the JAR's relative path.
+ * enabled == 0 means the game uses the global Settings; enabled == 1 means the
+ * per-game display settings and key mapping below are used instead. */
+typedef struct GameProfile {
+    char rel_path[512];
+    int enabled;
+    int screen_size;
+    int position;
+    int mode;
+    int orientation;
+    int frame_rate;
+    int mapping[MAP_SOURCE_COUNT];
+} GameProfile;
 
 typedef struct App {
     SDL_Window *window;
@@ -56,6 +72,11 @@ typedef struct App {
 
     J2meUi ui;
     Settings settings;
+    GameProfile profiles[GAME_PROFILE_MAX];
+    int profile_count;
+    Settings game_settings;      /* edit buffer / effective settings of an enabled profile */
+    int editing_profile;         /* profile being edited in the game-config menu, -1 none */
+    int active_profile;          /* enabled profile of the running game, -1 none */
     AppLogic logic;
     ProgramList programs;
     char favorites[FAVORITES_MAX];
@@ -128,6 +149,10 @@ typedef struct App {
     char toast[512];
     Uint32 toast_until;
 } App;
+
+/* per-game profile helpers, defined further below */
+static const Settings *app_cur_settings(const App *app);
+static void app_end_active_profile(App *app);
 
 static App *g_app = NULL;
 
@@ -792,9 +817,8 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     snprintf(paths.media_dir, sizeof(paths.media_dir), "%s", media);
     snprintf(paths.work_dir, sizeof(paths.work_dir), "%s", app->data_root);
     snprintf(paths.jar_path, sizeof(paths.jar_path), "%s", jar_arg);
-    paths.lcd_width = settings_screen_width(app->settings.screen_size);
-    paths.lcd_height = settings_screen_height(app->settings.screen_size);
-    paths.lcd_auto = app->settings.screen_size == SCREEN_SIZE_AUTO;
+    paths.lcd_width = settings_screen_width(app_cur_settings(app)->screen_size);
+    paths.lcd_height = settings_screen_height(app_cur_settings(app)->screen_size);
 
     HostStatus status;
     memset(&status, 0, sizeof(status));
@@ -818,6 +842,7 @@ static void app_finish_game_exit(App *app, const char *toast, Uint32 toast_ms)
     app->starting_program = false;
     app->host_wait_start = false;
     host_clear_all(app);
+    app_end_active_profile(app);
     memset(app->source_down, 0, sizeof(app->source_down));
     memset(app->source_key, 0, sizeof(app->source_key));
     app->lcd_width = settings_screen_width(app->settings.screen_size);
@@ -932,6 +957,7 @@ static void app_poll_start_wait(App *app)
         app->starting_program = false;
         host_clear_all(app);
         logic_set_library(&app->logic, app->programs.count);
+        app_end_active_profile(app);
         app_set_toast(app, message, 7500);
         app->dirty = true;
         return;
@@ -944,6 +970,7 @@ static void app_poll_start_wait(App *app)
         app->starting_program = false;
         host_clear_all(app);
         logic_set_library(&app->logic, app->programs.count);
+        app_end_active_profile(app);
         app_set_toast(app, app->host_error, 7500);
         app->dirty = true;
     }
@@ -1015,6 +1042,196 @@ static void app_send_dir_key(App *app, int dir, bool pressed);
 
 /* Raw physical button: menus use it directly; while a MIDlet runs, directions
  * are routed to the 8-way synthesis instead. */
+/* ------------------------------------------------------------------------- */
+/* Per-game configurations (游戏专属配置)                                    */
+/* ------------------------------------------------------------------------- */
+
+/* The settings object the UI / host should use right now: the per-game edit
+ * buffer when a profile is being edited or an enabled profile is running,
+ * otherwise the global settings. */
+static const Settings *app_cur_settings(const App *app)
+{
+    return app->logic.settings ? app->logic.settings : &app->settings;
+}
+
+static int profile_find(const App *app, const char *rel_path)
+{
+    for (int i = 0; i < app->profile_count; ++i)
+        if (strcmp(app->profiles[i].rel_path, rel_path) == 0) return i;
+    return -1;
+}
+
+static void profile_copy_global(App *app, GameProfile *p)
+{
+    p->enabled = 0;
+    p->screen_size = app->settings.screen_size;
+    p->position = app->settings.position;
+    p->mode = app->settings.mode;
+    p->orientation = app->settings.orientation;
+    p->frame_rate = app->settings.frame_rate;
+    memcpy(p->mapping, app->settings.mapping, sizeof(p->mapping));
+}
+
+static void profile_save(App *app)
+{
+    char path[MAX_PATH_LEN];
+    join_path(path, sizeof(path), app->save_dir, "profiles.ini");
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fputs("# EasyJ2me per-game profiles v1\n", f);
+    for (int i = 0; i < app->profile_count; ++i) {
+        GameProfile *p = &app->profiles[i];
+        fprintf(f, "p_%d=%s\t%d\t%d\t%d\t%d\t%d\t%d", i, p->rel_path, p->enabled, p->screen_size,
+                p->position, p->mode, p->orientation, p->frame_rate);
+        for (int m = 0; m < MAP_SOURCE_COUNT; ++m) fprintf(f, "\t%d", p->mapping[m]);
+        fputc('\n', f);
+    }
+    fclose(f);
+}
+
+static void profile_load(App *app)
+{
+    char path[MAX_PATH_LEN];
+    join_path(path, sizeof(path), app->save_dir, "profiles.ini");
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    char line[4096];
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "p_", 2) != 0) continue;
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        char *v = eq + 1;
+        char *field[48];
+        int nf = 0;
+        field[nf++] = v;
+        while (nf < 48) {
+            char *tab = strchr(field[nf - 1], '\t');
+            if (!tab) break;
+            *tab = '\0';
+            field[nf++] = tab + 1;
+        }
+        size_t last = strlen(field[nf - 1]);
+        while (last > 0 && (field[nf - 1][last - 1] == '\n' || field[nf - 1][last - 1] == '\r'))
+            field[nf - 1][--last] = '\0';
+        if (nf < 7 + MAP_SOURCE_COUNT) continue;
+        int idx = atoi(line + 2);
+        if (idx < 0 || idx >= GAME_PROFILE_MAX) continue;
+        GameProfile *p = &app->profiles[idx];
+        memset(p, 0, sizeof(*p));
+        snprintf(p->rel_path, sizeof(p->rel_path), "%s", field[0]);
+        if (!p->rel_path[0]) continue;
+        p->enabled = atoi(field[1]) != 0;
+        int n = atoi(field[2]);
+        p->screen_size = settings_valid_screen_size(n) ? n : SCREEN_SIZE_240X320;
+        n = atoi(field[3]); p->position = settings_valid_position(n) ? n : DISPLAY_POSITION_CENTER;
+        n = atoi(field[4]); p->mode = settings_valid_mode(n) ? n : DISPLAY_MODE_AUTO;
+        n = atoi(field[5]); p->orientation = settings_valid_orientation(n) ? n : DISPLAY_ORIENTATION_0;
+        n = atoi(field[6]); p->frame_rate = settings_valid_frame_rate(n) ? n : FRAME_RATE_AUTO;
+        for (int m = 0; m < MAP_SOURCE_COUNT; ++m) {
+            n = atoi(field[7 + m]);
+            p->mapping[m] = settings_valid_mapping(n) ? n : J2ME_TARGET_NONE;
+        }
+        if (idx + 1 > app->profile_count) app->profile_count = idx + 1;
+    }
+    fclose(f);
+}
+
+/* Copies the edit buffer (app->game_settings) and the logic switch back into
+ * the stored profile. */
+static void app_store_game_profile_fields(App *app, int idx)
+{
+    if (idx < 0 || idx >= app->profile_count) return;
+    GameProfile *p = &app->profiles[idx];
+    p->enabled = app->logic.game_config_enabled;
+    p->screen_size = app->game_settings.screen_size;
+    p->position = app->game_settings.position;
+    p->mode = app->game_settings.mode;
+    p->orientation = app->game_settings.orientation;
+    p->frame_rate = app->game_settings.frame_rate;
+    memcpy(p->mapping, app->game_settings.mapping, sizeof(p->mapping));
+}
+
+static void app_begin_profile_edit(App *app)
+{
+    if (app->editing_profile >= 0) return;
+    if (app->programs.count <= 0) return;
+    if (app->logic.program_focus < 0 || app->logic.program_focus >= app->programs.count) return;
+    const char *rel = app->programs.items[app->logic.program_focus].rel_path;
+    int idx = profile_find(app, rel);
+    if (idx < 0) {
+        if (app->profile_count >= GAME_PROFILE_MAX) return;
+        idx = app->profile_count++;
+        GameProfile *p = &app->profiles[idx];
+        memset(p, 0, sizeof(*p));
+        snprintf(p->rel_path, sizeof(p->rel_path), "%s", rel);
+        profile_copy_global(app, p);
+    }
+    app->editing_profile = idx;
+    GameProfile *p = &app->profiles[idx];
+    app->game_settings = app->settings;
+    app->game_settings.screen_size = p->screen_size;
+    app->game_settings.position = p->position;
+    app->game_settings.mode = p->mode;
+    app->game_settings.orientation = p->orientation;
+    app->game_settings.frame_rate = p->frame_rate;
+    memcpy(app->game_settings.mapping, p->mapping, sizeof(app->game_settings.mapping));
+    app->logic.settings = &app->game_settings;
+    app->logic.game_config_enabled = p->enabled;
+}
+
+static void app_finish_profile_edit(App *app)
+{
+    if (app->editing_profile < 0) return;
+    app_store_game_profile_fields(app, app->editing_profile);
+    app->editing_profile = -1;
+    app->logic.settings = &app->settings;
+    profile_save(app);
+}
+
+/* Called after input handling: entering the game-config menu loads (or
+ * creates) the profile of the focused game into the edit buffer, leaving it
+ * commits the edit and saves profiles.ini. */
+static void app_profile_sync(App *app)
+{
+    int ov = app->logic.overlay;
+    bool in_cfg = ov == OVERLAY_GAME_CONFIG ||
+                  ((ov == OVERLAY_DISPLAY_SETTINGS || ov == OVERLAY_MAPPING_LIST || ov == OVERLAY_MAPPING_PICKER) &&
+                   app->logic.overlay_back == OVERLAY_GAME_CONFIG);
+    if (in_cfg && app->editing_profile < 0) app_begin_profile_edit(app);
+    else if (!in_cfg && app->editing_profile >= 0) app_finish_profile_edit(app);
+}
+
+/* Makes an enabled profile the effective settings for the game being started. */
+static void app_apply_profile_for_start(App *app, const char *rel_path)
+{
+    int idx = profile_find(app, rel_path);
+    app->active_profile = -1;
+    app->logic.settings = &app->settings;
+    if (idx >= 0 && app->profiles[idx].enabled) {
+        GameProfile *p = &app->profiles[idx];
+        app->game_settings = app->settings;
+        app->game_settings.screen_size = p->screen_size;
+        app->game_settings.position = p->position;
+        app->game_settings.mode = p->mode;
+        app->game_settings.orientation = p->orientation;
+        app->game_settings.frame_rate = p->frame_rate;
+        memcpy(app->game_settings.mapping, p->mapping, sizeof(app->game_settings.mapping));
+        app->active_profile = idx;
+        app->logic.settings = &app->game_settings;
+        app->logic.game_config_enabled = p->enabled;
+        app->frame_cap = settings_frame_cap(app->game_settings.frame_rate);
+    }
+}
+
+/* Back to the system-wide settings after the game ends (or fails to start). */
+static void app_end_active_profile(App *app)
+{
+    app->active_profile = -1;
+    app->logic.settings = &app->settings;
+    app->logic.game_config_enabled = 0;
+    app->frame_cap = settings_frame_cap(app->settings.frame_rate);
+}
+
 static void app_send_source(App *app, int source, bool pressed)
 {
     if (source < 0 || source >= MAP_SOURCE_COUNT || !app->host_started) return;
@@ -1025,7 +1242,7 @@ static void app_send_source(App *app, int source, bool pressed)
     }
     if (pressed) {
         if (app->source_down[source]) return;
-        int target = settings_selected_mapping(&app->settings, source);
+        int target = settings_selected_mapping(app_cur_settings(app), source);
         int key = target == J2ME_TARGET_NONE ? 0 : settings_target_keycode(target);
         app->source_down[source] = true;
         app->source_key[source] = key;
@@ -1086,7 +1303,7 @@ static int app_source_direction(int source)
 static int app_dir_target(App *app, int dir)
 {
     int source = dir == 0 ? PAD_DPAD_UP : dir == 1 ? PAD_DPAD_DOWN : dir == 2 ? PAD_DPAD_LEFT : PAD_DPAD_RIGHT;
-    return settings_selected_mapping(&app->settings, source);
+    return settings_selected_mapping(app_cur_settings(app), source);
 }
 
 static void app_send_dir_key(App *app, int dir, bool pressed)
@@ -1320,8 +1537,19 @@ static void app_execute_effects(App *app, LogicEffects *effects)
                 if (app->host_started) host_send_key(effect->value, effect->pressed != 0);
                 break;
             case LOGIC_EFFECT_SAVE_SETTINGS:
-                settings_save(&app->settings, app->settings_path);
-                app->frame_cap = settings_frame_cap(app->settings.frame_rate);
+                if (app->editing_profile >= 0) {
+                    /* per-game menu: edits go to that profile's file */
+                    app_store_game_profile_fields(app, app->editing_profile);
+                    profile_save(app);
+                } else if (app->active_profile >= 0) {
+                    /* editing display/mapping of the running game's profile */
+                    app_store_game_profile_fields(app, app->active_profile);
+                    profile_save(app);
+                    app->frame_cap = settings_frame_cap(app->game_settings.frame_rate);
+                } else {
+                    settings_save(&app->settings, app->settings_path);
+                    app->frame_cap = settings_frame_cap(app->settings.frame_rate);
+                }
                 if (app->host_started && app->logic.screen == APP_SCREEN_RUNNING) app_refresh_dir_keys(app);
                 break;
             case LOGIC_EFFECT_LOAD_PROGRAM:
@@ -1451,6 +1679,7 @@ static void app_handle_pad(App *app, int pad, bool pressed)
     LogicEffects effects;
     logic_handle_button(&app->logic, pad, pressed, &effects);
     app_execute_effects(app, &effects);
+    app_profile_sync(app);
     host_flush_input();
 }
 
@@ -1608,7 +1837,7 @@ static void render_scene(App *app)
     ui->width = draw_w > 0 ? draw_w : 640;
     ui->height = draw_h > 0 ? draw_h : 480;
 
-    const Settings *settings = &app->settings;
+    const Settings *settings = app_cur_settings(app);
     float inv = 1.0f / ui->scale;
     /* The UI (ui_scale) is relative to 640x480; layout_viewport() works in
      * logical coordinates, so give it the logical window and scale back below. */
@@ -1684,10 +1913,12 @@ static void app_start_program(App *app, int index)
     app->dirty = true;
     render_scene(app);
 
+    app_apply_profile_for_start(app, program->rel_path);
     char error[512];
     error[0] = '\0';
     if (!host_launch(app, program->path, error, sizeof(error))) {
         app->starting_program = false;
+        app_end_active_profile(app);
         char message[640];
         snprintf(message, sizeof(message), tr(app->english, "无法启动 %s：%s", "Could not start %s: %s"),
                  program->name, error[0] ? error : tr(app->english, "未知错误", "unknown error"));
@@ -1762,6 +1993,46 @@ static void prepare_capture_scenario(App *app)
     } else if (strcmp(scenario, "programmenu") == 0) {
         app->logic.overlay = OVERLAY_PROGRAM_MENU;
         app->logic.program_menu_focus = 0;
+    } else if (strcmp(scenario, "gamecfg") == 0) {
+        app->logic.overlay = OVERLAY_GAME_CONFIG;
+        app->logic.game_config_focus = 0;
+        app->logic.game_config_enabled = 1;
+    } else if (strcmp(scenario, "gamecfgflow") == 0) {
+        /* Scripted end-to-end check of the game-config flow through the real
+         * pad path: Y -> down x2 -> A -> switch ON -> display settings -> screen
+         * size -> B -> B (commit) -> B.  Afterwards profiles.ini should hold
+         * enabled=1 and the changed screen size. */
+        if (app->programs.count > 0) {
+            app_handle_pad(app, PAD_Y, true); app_handle_pad(app, PAD_Y, false);
+            for (int i = 0; i < 2; ++i) { app_handle_pad(app, PAD_DPAD_DOWN, true); app_handle_pad(app, PAD_DPAD_DOWN, false); }
+            app_handle_pad(app, PAD_A, true); app_handle_pad(app, PAD_A, false);
+            app_handle_pad(app, PAD_A, true); app_handle_pad(app, PAD_A, false);
+            app_handle_pad(app, PAD_DPAD_DOWN, true); app_handle_pad(app, PAD_DPAD_DOWN, false);
+            app_handle_pad(app, PAD_A, true); app_handle_pad(app, PAD_A, false);
+            for (int i = 0; i < 2; ++i) { app_handle_pad(app, PAD_DPAD_DOWN, true); app_handle_pad(app, PAD_DPAD_DOWN, false); }
+            app_handle_pad(app, PAD_DPAD_RIGHT, true); app_handle_pad(app, PAD_DPAD_RIGHT, false);
+            app_handle_pad(app, PAD_B, true); app_handle_pad(app, PAD_B, false);
+            app_handle_pad(app, PAD_B, true); app_handle_pad(app, PAD_B, false);
+            app_handle_pad(app, PAD_B, true); app_handle_pad(app, PAD_B, false);
+        }
+    } else if (strcmp(scenario, "profilegame") == 0) {
+        /* A profile with enabled=1 and screen 320x240 for the first program:
+         * starting it must use the profile's 320x240 (not the global default). */
+        if (app->programs.count > 0) {
+            memset(&app->profiles[0], 0, sizeof(app->profiles[0]));
+            snprintf(app->profiles[0].rel_path, sizeof(app->profiles[0].rel_path), "%s",
+                     app->programs.items[0].rel_path);
+            app->profiles[0].enabled = 1;
+            app->profiles[0].screen_size = SCREEN_SIZE_320X240;
+            app->profiles[0].position = DISPLAY_POSITION_CENTER;
+            app->profiles[0].mode = DISPLAY_MODE_AUTO;
+            app->profiles[0].orientation = DISPLAY_ORIENTATION_0;
+            app->profiles[0].frame_rate = FRAME_RATE_AUTO;
+            memcpy(app->profiles[0].mapping, app->settings.mapping, sizeof(app->profiles[0].mapping));
+            app->profile_count = 1;
+            app->logic.program_focus = 0;
+            app_start_program(app, 0);
+        }
     } else if (strcmp(scenario, "sort") == 0) {
         app->logic.overlay = OVERLAY_PROGRAM_SORT;
         app->logic.program_sort_focus = 0;
@@ -1982,6 +2253,8 @@ int main(int argc, char *argv[])
     app.lcd_width = HOST_LCD_WIDTH;
     app.lcd_height = HOST_LCD_HEIGHT;
     settings_defaults(&app.settings);
+    app.editing_profile = -1;
+    app.active_profile = -1;
 
     int requested_width = 0, requested_height = 0;
     int lcd_override_w = 0, lcd_override_h = 0;
@@ -2054,6 +2327,7 @@ int main(int argc, char *argv[])
 
     app_initialize_paths(&app, save_dir_arg);
     if (!fresh_settings) settings_load(&app.settings, app.settings_path);
+    if (!fresh_settings) profile_load(&app);
     if (lcd_override_w > 0 && lcd_override_h > 0) {
         for (int i = 0; i < SCREEN_SIZE_CHOICE_COUNT; ++i) {
             if (settings_screen_width(i) == lcd_override_w && settings_screen_height(i) == lcd_override_h) {

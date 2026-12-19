@@ -15,7 +15,7 @@ void settings_defaults(Settings *settings)
     memset(settings, 0, sizeof(*settings));
     settings->position = DISPLAY_POSITION_CENTER;
     settings->mode = DISPLAY_MODE_AUTO;
-    settings->screen_size = SCREEN_SIZE_AUTO;
+    settings->screen_size = SCREEN_SIZE_240X320;
     settings->orientation = DISPLAY_ORIENTATION_0;
     settings->sort_mode = PROGRAM_SORT_NAME_ASC;
     settings->frame_rate = FRAME_RATE_AUTO;
@@ -51,21 +51,17 @@ void settings_reset_mappings(Settings *settings)
 bool settings_valid_position(int value) { return value >= 0 && value < DISPLAY_POSITION_COUNT; }
 bool settings_valid_mode(int value) { return value >= 0 && value < DISPLAY_MODE_COUNT; }
 bool settings_valid_orientation(int value) { return value >= 0 && value < DISPLAY_ORIENTATION_COUNT; }
-bool settings_valid_screen_size(int value) { return value == SCREEN_SIZE_AUTO || (value >= 0 && value < SCREEN_SIZE_CHOICE_COUNT); }
+bool settings_valid_screen_size(int value) { return value >= 0 && value < SCREEN_SIZE_CHOICE_COUNT; }
 
-/* Display settings cycles  Auto -> 240x320 -> 320x240 -> ... -> Auto. */
+/* Display settings cycles the presets: 240x320 -> 320x240 -> ... -> 800x480 -> 240x320. */
 int settings_step_screen_size(int value, int direction)
 {
     if (direction == 0) return value;
-    if (!settings_valid_screen_size(value)) value = SCREEN_SIZE_AUTO;
-    /* Position 0 is AUTO, 1..N are the presets.  AUTO is part of the ring in
-     * BOTH directions: 240x320 + left = AUTO (it used to fall through to
-     * 800x480 when cycling left, so users who had a manual preset never saw
-     * the AUTO option). */
-    int total = SCREEN_SIZE_CHOICE_COUNT + 1;
-    int pos = value == SCREEN_SIZE_AUTO ? 0 : value + 1;
-    pos = (pos + (direction > 0 ? 1 : -1) + total) % total;
-    return pos == 0 ? SCREEN_SIZE_AUTO : pos - 1;
+    if (!settings_valid_screen_size(value)) value = SCREEN_SIZE_240X320;
+    int next = value + (direction > 0 ? 1 : -1);
+    if (next >= SCREEN_SIZE_CHOICE_COUNT) next = 0;
+    if (next < 0) next = SCREEN_SIZE_CHOICE_COUNT - 1;
+    return next;
 }
 
 
@@ -79,13 +75,10 @@ static const char *const kScreenLabels[SCREEN_SIZE_CHOICE_COUNT] = {
     "240\u00d7320", "320\u00d7240", "176\u00d7220", "176\u00d7208", "128\u00d7160", "128\u00d7128",
     "208\u00d7208", "240\u00d7400", "352\u00d7416", "360\u00d7640", "640\u00d7360", "480\u00d7800", "800\u00d7480"
 };
-/* Auto (and any invalid value) uses the 240x320 Java default as the starting point;
- * the Java host replaces it with a detected size when the JAR carries a hint. */
 int settings_screen_width(int value) { return value >= 0 && value < SCREEN_SIZE_CHOICE_COUNT ? kScreenWidths[value] : 240; }
 int settings_screen_height(int value) { return value >= 0 && value < SCREEN_SIZE_CHOICE_COUNT ? kScreenHeights[value] : 320; }
 const char *settings_screen_size_label(int value)
 {
-    if (value == SCREEN_SIZE_AUTO) return "AUTO";
     return value >= 0 && value < SCREEN_SIZE_CHOICE_COUNT ? kScreenLabels[value] : kScreenLabels[0];
 }
 bool settings_valid_sort_mode(int value) { return value >= 0 && value < PROGRAM_SORT_COUNT; }
@@ -117,7 +110,6 @@ bool settings_load(Settings *settings, const char *path)
     if (!file) return false;
     char line[1200];
     int mapping_version = 0;
-    int screen_auto_ver = 0;
     while (fgets(line, sizeof(line), file)) {
         char *text = trim(line);
         if (!*text || *text == '#') continue;
@@ -128,7 +120,6 @@ bool settings_load(Settings *settings, const char *path)
         char *value = trim(eq + 1);
         int number = parse_int(value, 0);
         if (strcmp(key, "mapping_version") == 0) mapping_version = number;
-        else if (strcmp(key, "screen_auto_ver") == 0) screen_auto_ver = number;
         else if (strcmp(key, "position") == 0 && settings_valid_position(number)) settings->position = number;
         else if (strcmp(key, "mode") == 0 && settings_valid_mode(number)) settings->mode = number;
         else if (strcmp(key, "screen_size") == 0 && settings_valid_screen_size(number)) settings->screen_size = number;
@@ -155,11 +146,6 @@ bool settings_load(Settings *settings, const char *path)
     /* Migration from the first default map (L2=1, R2=3, right stick 7/9) to
      * the current one (L2=7, R2=9, right stick left/right = * and #).  Only
      * untouched defaults are converted, so a custom mapping is never lost. */
-    /* Settings written before AUTO existed always carried screen_size=0
-     * (the then-default 240x320) even when the player never chose a size.
-     * Files without this marker therefore start on AUTO; a manual choice made
-     * from v1.3.x on is saved together with the marker and is kept. */
-    if (screen_auto_ver < 1) settings->screen_size = SCREEN_SIZE_AUTO;
     if (mapping_version < 2) {
         if (settings->mapping[PAD_L2] == J2ME_TARGET_KEY_1) settings->mapping[PAD_L2] = J2ME_TARGET_KEY_7;
         if (settings->mapping[PAD_R2] == J2ME_TARGET_KEY_3) settings->mapping[PAD_R2] = J2ME_TARGET_KEY_9;
@@ -183,7 +169,6 @@ bool settings_save(const Settings *settings, const char *path)
     fprintf(file, "phone=%d\n", settings->phone);
     fprintf(file, "volume=%d\n", settings->volume);
     fprintf(file, "mapping_version=%d\n", 2);
-    fprintf(file, "screen_auto_ver=%d\n", 1);
     fprintf(file, "data_dir=%s\n", settings->data_dir);
     fprintf(file, "last_jar=%s\n", settings->last_jar);
     for (int i = 0; i < MAP_SOURCE_COUNT; ++i) {

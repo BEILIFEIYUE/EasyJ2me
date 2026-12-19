@@ -42,9 +42,6 @@ typedef enum ScreenSizePreset {
     SCREEN_SIZE_CHOICE_COUNT
 } ScreenSizePreset;
 
-/* Auto: detect the size from the JAR (manifest / file name / .jad), else 240x320. */
-#define SCREEN_SIZE_AUTO (-1)
-
 #define DISPLAY_FIELD_COUNT 5
 
 typedef enum DisplayOrientation {

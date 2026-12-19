@@ -10,12 +10,6 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.Charset;
-import java.util.Iterator;
-import java.util.Map;
-import java.util.jar.JarFile;
-import java.util.jar.Manifest;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * EasyJ2me Java host.
@@ -91,7 +85,6 @@ public class EasyJ2meHost
 		String workDir = null;
 		int width = CANVAS_WIDTH;
 		int height = CANVAS_HEIGHT;
-		boolean autoSize = false;
 		try
 		{
 			String text = readText(new File(dataDir, "start.txt"));
@@ -109,7 +102,6 @@ public class EasyJ2meHost
 				else if (tag.equals("WORK")) workDir = stripTrailingCr(rest);
 				else if (tag.equals("WIDTH")) width = parseInt(stripTrailingCr(rest), CANVAS_WIDTH);
 				else if (tag.equals("HEIGHT")) height = parseInt(stripTrailingCr(rest), CANVAS_HEIGHT);
-				else if (tag.equals("AUTO")) autoSize = parseInt(stripTrailingCr(rest), 0) == 1;
 			}
 		}
 		catch (Throwable t)
@@ -129,19 +121,6 @@ public class EasyJ2meHost
 		{
 			emitStatus(false, "JAR not found: " + jar);
 			return;
-		}
-		if (autoSize)
-		{
-			// "屏幕尺寸 = AUTO": let the JAR's own hints replace the 240x320 default.
-			int[] detected = detectScreenSize(jarFile);
-			if (detected != null)
-			{
-				width = detected[0];
-				height = detected[1];
-				lcdWidth = width;
-				lcdHeight = height;
-				System.out.println("EASYJ2ME screen auto-detected: " + width + "x" + height);
-			}
 		}
 		try
 		{
@@ -439,81 +418,6 @@ public class EasyJ2meHost
 	{
 		try { return Integer.parseInt(text.trim()); }
 		catch (Exception e) { return fallback; }
-	}
-
-	private static final Pattern SCREEN_SIZE_PATTERN =
-		Pattern.compile("(\\d{2,3})\\s*[xX\\u00d7*,\\s]\\s*(\\d{2,3})");
-
-	/** Pulls a plausible "320x240" / "320,240" / "320 240" out of text. */
-	private static int[] parseScreenSize(String text)
-	{
-		if (text == null) return null;
-		Matcher m = SCREEN_SIZE_PATTERN.matcher(text);
-		while (m.find())
-		{
-			int w = Integer.parseInt(m.group(1));
-			int h = Integer.parseInt(m.group(2));
-			if (w >= 96 && w <= 800 && h >= 96 && h <= 800) return new int[]{w, h};
-		}
-		return null;
-	}
-
-	/**
-	 * Best-effort screen size detection for a J2ME JAR.  MIDP has no standard
-	 * "preferred resolution" query, so this reads the hints games sometimes
-	 * carry: the file name, manifest attributes whose name mentions screen /
-	 * display / resolution / lcd (e.g. Nokia-MIDlet-Original-Display-Size), and
-	 * a sibling .jad with the same base name.  Returns null when nothing hints.
-	 */
-	private static int[] detectScreenSize(File jarFile)
-	{
-		int[] r = parseScreenSize(jarFile.getName());
-		if (r != null) return r;
-		try
-		{
-			JarFile jar = new JarFile(jarFile);
-			try
-			{
-				Manifest mf = jar.getManifest();
-				if (mf != null)
-				{
-					Iterator<?> it = mf.getMainAttributes().entrySet().iterator();
-					while (it.hasNext())
-					{
-						Map.Entry<?, ?> e = (Map.Entry<?, ?>) it.next();
-						String key = String.valueOf(e.getKey()).toLowerCase();
-						if (key.indexOf("screen") < 0 && key.indexOf("display") < 0 &&
-						    key.indexOf("resolution") < 0 && key.indexOf("lcd") < 0) continue;
-						r = parseScreenSize(String.valueOf(e.getValue()));
-						if (r != null) return r;
-					}
-				}
-			}
-			finally { jar.close(); }
-		}
-		catch (Throwable t) { }
-		try
-		{
-			String name = jarFile.getName();
-			int dot = name.lastIndexOf('.');
-			File jad = new File(jarFile.getParentFile(), (dot > 0 ? name.substring(0, dot) : name) + ".jad");
-			if (jad.isFile())
-			{
-				String text = new String(java.nio.file.Files.readAllBytes(jad.toPath()), "UTF-8");
-				for (String line : text.split("\\r?\\n"))
-				{
-					int c = line.indexOf(':');
-					if (c <= 0) continue;
-					String key = line.substring(0, c).toLowerCase();
-					if (key.indexOf("screen") < 0 && key.indexOf("display") < 0 &&
-					    key.indexOf("resolution") < 0 && key.indexOf("lcd") < 0) continue;
-					r = parseScreenSize(line.substring(c + 1));
-					if (r != null) return r;
-				}
-			}
-		}
-		catch (Throwable t) { }
-		return null;
 	}
 
 	private static synchronized void emitStatus(boolean ok, String error)

@@ -129,18 +129,30 @@ only).
   reads `store/icon.png` for the cover/preview sizes and `draw_logo()` in `ui.c` draws the same mark.
   `scripts/normalize_icon.py` flattened an earlier rounded-corner source; `scripts/icon_design.py` is only
   the old fallback when no `store/icon.png` exists.
-- Emulated screen size: `Settings.screen_size` is a row in Display settings.  Default is
-  `SCREEN_SIZE_AUTO` (-1): `host.c` writes `AUTO\t1` in start.txt and the Java host
-  `detectScreenSize()` looks for a hint in the JAR file name, manifest attributes whose name contains
-  screen/display/resolution/lcd (e.g. Nokia-MIDlet-Original-Display-Size: 320, 240) or a sibling
-  .jad; it prints `EASYJ2ME screen auto-detected: WxH` and overrides the 240x320 base.  No hint ->
-  240x320.  A manual preset (0..COUNT-1) wins: no AUTO tag, start.txt WIDTH/HEIGHT are used.
-  `settings_step_screen_size()` cycles AUTO -> 240x320 -> 320x240 -> ... -> AUTO.  `host_launch()` passes its width/height in start.txt, the Java host builds
-  `MobilePlatform(w,h)` and `writeFrame()` uses the raster's real `w x h` (stride w) and writes
-  `frame.size` BEFORE bumping `frame.seq`; the native `host_take_frame()` reads `w*h*2` bytes and
-  `app_update_lcd_texture()` recreates the RGB565 texture when the size differs (buffer is
-  `LCD_MAX_WIDTH x LCD_MAX_HEIGHT` = 800x800).  A size change applies on the next game launch.
-  Preview/capture: `--lcd 320x240` selects a preset.
+- Emulated screen size: `Settings.screen_size` (a `ScreenSizePreset`, default 240x320) is a row in
+  Display settings; the JAR "AUTO" detection was REMOVED in v1.5.0 (almost never found a hint).
+  `settings_step_screen_size()` just wraps the presets.  `host_launch()` passes width/height in
+  start.txt (from `app_cur_settings()`), the Java host builds `MobilePlatform(w,h)` and `writeFrame()`
+  uses the raster's real `w x h` (stride w) and writes `frame.size` BEFORE `frame.seq`; native
+  `host_take_frame()` reads `w*h*2` bytes and `app_update_lcd_texture()` recreates the RGB565 texture
+  when the size differs (buffer 800x800).  Preview/capture: `--lcd 320x240` selects a preset.
+- Per-game profiles (v1.5.0, "游戏专属配置"): `GameProfile profiles[GAME_PROFILE_MAX]` + `profile_count`
+  + `Settings game_settings` (edit buffer / effective settings) + `editing_profile` / `active_profile`
+  on App; persisted in `<save_dir>/profiles.ini` (tab-separated `p_<i>=rel_path enabled screen_size
+  position mode orientation frame_rate mapping[22]`).  Y game menu rows: 0 add favourite, 1 remove
+  favourite, 2 game config, 3 sort, 4 delete, 5 back.  The config overlay (`OVERLAY_GAME_CONFIG`,
+  logic fields `game_config_focus` / `game_config_enabled`) has [0] enable switch, [1] display
+  settings, [2] key mapping; opening those sets `logic.overlay_back = OVERLAY_GAME_CONFIG` so B
+  returns there (handle_display/handle_mapping use `overlay_back ?: OVERLAY_ROOT_MENU`).
+  main.c `app_profile_sync()` (after input in app_handle_pad) starts/ends editing: entering loads the
+  focused game's profile into `game_settings` and points `logic.settings` at it; leaving copies back
+  and saves.  `app_cur_settings(app)` returns `logic.settings` (the profile buffer when editing or
+  when an enabled profile is running) — mapping lookups, render_scene, host_launch use it.
+  `app_apply_profile_for_start()` switches to the enabled profile for the launched game;
+  `app_end_active_profile()` restores `&app->settings` + global frame cap.  SAVE_SETTINGS handler
+  saves profiles while editing/active, otherwise settings.ini.  Switch OFF = system settings.
+  Capture scenarios: `gamecfg` (static overlay), `gamecfgflow` (scripted pad path -> writes
+  profiles.ini), `profilegame` (enabled profile with 320x240 -> start.txt WIDTH 320).
 - UI type: `logic.h` defines `FONT_CAPTION=24`, `FONT_BODY=26`, `FONT_TITLE=34`,
   `FONT_HEADER=40`; `ui_text`/`ui_text_width` enforce the 24 px floor at 640x480 and the layouts
   are sized for it (library rows 60 px, two-line hint footer, full-height 608 px overlays).
