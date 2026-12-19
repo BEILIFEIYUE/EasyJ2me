@@ -56,6 +56,10 @@ typedef struct App {
     char java_bin[MAX_PATH_LEN];
     char toolset_dir[MAX_PATH_LEN];
     char java_resolved_tmp[MAX_PATH_LEN];
+    char data_dir[MAX_PATH_LEN];
+    bool bundled_java;
+    int bundle_error_kind; /* 0 ok, 1 missing runtime/jre.tar.gz, 2 unpack failed */
+    bool bundle_debug;
     char classpath[2600];
     char data_root[MAX_PATH_LEN];
     char default_data_root[MAX_PATH_LEN];
@@ -343,20 +347,144 @@ static void app_refresh_programs(App *app, bool keep_focus)
     app->logic.program_focus = focus;
 }
 
+#ifdef _WIN32
+#define EASY_EXE_SUFFIX ".exe"
+#else
+#define EASY_EXE_SUFFIX ""
+#endif
+
 /* ------------------------------------------------------------------------- */
 /* Paths, settings and the bundled runtime                                   */
 /* ------------------------------------------------------------------------- */
 
+/* The bundled Java 8 runtime travels in runtime/jre.tar.gz inside the .gzl.
+ * On first launch it is unpacked into <save_dir>/jre, so the app always runs
+ * on its own Java 8 and never needs a system JVM. */
+#define BUNDLE_MARKER ".easyj2me-jre8"
+
+/* True when the file can be opened for reading (no extension assumptions). */
+static bool file_readable(const char *path)
+{
+    if (!path || !*path) return false;
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    fclose(f);
+    return true;
+}
+
+static int run_quiet(const char *command)
+{
+    return system(command);
+}
+
+/* Unpacks runtime/jre.tar.gz; returns true once bin/java exists. */
+static bool extract_bundled_runtime(App *app)
+{
+    app->bundle_debug = getenv("EASYJ2ME_DEBUG_PATHS") != NULL;
+    char payload[MAX_PATH_LEN];
+    char jre_dir[MAX_PATH_LEN];
+    char java_path[MAX_PATH_LEN];
+    char marker[MAX_PATH_LEN];
+    char cmd[MAX_PATH_LEN * 2];
+    snprintf(payload, sizeof(payload), "%s/runtime/jre.tar.gz", app->app_dir);
+    snprintf(jre_dir, sizeof(jre_dir), "%s/jre", app->save_dir);
+    snprintf(marker, sizeof(marker), "%s/%s", jre_dir, BUNDLE_MARKER);
+    if (!easy_java_exe_path(jre_dir, java_path, sizeof(java_path))) {
+        snprintf(java_path, sizeof(java_path), "%s/bin/java%s", jre_dir, EASY_EXE_SUFFIX);
+    }
+    if (!file_exists(payload)) {
+        app->bundle_error_kind = 1;
+        return false;
+    }
+    if (!ensure_dir(jre_dir)) {
+        app->bundle_error_kind = 2;
+        return false;
+    }
+    {
+        char old_cwd[MAX_PATH_LEN];
+        bool have_cwd = easy_getcwd(old_cwd, sizeof(old_cwd));
+#ifdef _WIN32
+        snprintf(cmd, sizeof(cmd), "tar -xzf \"%s\"", payload);
+        int rc = have_cwd ? easy_chdir(app->save_dir) : -1;
+        if (rc == 0) rc = run_quiet(cmd);
+        if (rc != 0) {
+            snprintf(cmd, sizeof(cmd), "\"%s\\bsdtar.exe\" -xzf \"%s\"", app->app_dir, payload);
+            rc = run_quiet(cmd);
+        }
+        if (app->bundle_debug) fprintf(stderr, "bundle: tar rc=%d\n", rc);
+#else
+        snprintf(cmd, sizeof(cmd), "tar -xzf \"%s\" --no-same-owner 2>/dev/null", payload);
+        int rc = have_cwd ? easy_chdir(app->save_dir) : -1;
+        if (rc == 0) rc = run_quiet(cmd);
+        if (rc != 0) run_quiet(cmd);
+        if (app->bundle_debug) fprintf(stderr, "bundle: tar rc=%d\n", rc);
+#endif
+        if (have_cwd) easy_chdir(old_cwd);
+    }
+    if (!easy_java_exe_path(jre_dir, java_path, sizeof(java_path)) && !file_readable(java_path)) {
+        app->bundle_error_kind = 2;
+        if (app->bundle_debug) fprintf(stderr, "bundle: no java in %s\n", jre_dir);
+        return false;
+    }
+#ifndef _WIN32
+    snprintf(cmd, sizeof(cmd), "chmod 755 \"%s\" >/dev/null 2>&1", java_path);
+    run_quiet(cmd);
+#endif
+    FILE *m = fopen(marker, "wb");
+    if (m) {
+        fputs("ok\n", m);
+        fclose(m);
+    }
+    snprintf(app->java_bin, sizeof(app->java_bin), "%s", java_path);
+    app->bundled_java = true;
+    return true;
+}
+
+/* True when <save_dir>/jre already holds an unpacked, marked runtime. */
+static bool bundled_runtime_ready(App *app, char *java_path, size_t java_path_size)
+{
+    char jre_dir[MAX_PATH_LEN];
+    char marker[MAX_PATH_LEN];
+    snprintf(jre_dir, sizeof(jre_dir), "%s/jre", app->save_dir);
+    snprintf(marker, sizeof(marker), "%s/%s", jre_dir, BUNDLE_MARKER);
+    return file_exists(marker) && easy_java_exe_path(jre_dir, java_path, java_path_size);
+}
+
+/* Uses the bundled Java 8 when it is ready or can be unpacked now. */
+static void prefer_bundled_java(App *app)
+{
+    char java_path[MAX_PATH_LEN];
+    if (bundled_runtime_ready(app, java_path, sizeof(java_path))) {
+        snprintf(app->java_bin, sizeof(app->java_bin), "%s", java_path);
+        app->bundled_java = true;
+        return;
+    }
+    extract_bundled_runtime(app);
+}
+
 /* Finds the Java launcher and the toolset directory (host + API jars).
- * Order: EASYJ2ME_JAVA, JAVA_HOME, GIZLET_TOOLSET_* mounts, PATH (the shared
- * runtime-java package exports bin/java), then the local runtime/ tree. */
+ * Order: EASYJ2ME_JAVA, JAVA_HOME, GIZLET_TOOLSET_* mounts, PATH (any of the
+ * shared Java runtimes), then the local runtime/ tree. */
 static void app_resolve_java(App *app)
 {
     char candidate[MAX_PATH_LEN];
     if (!app->toolset_dir[0]) snprintf(app->toolset_dir, sizeof(app->toolset_dir), "%s/runtime", app->app_dir);
+    if (app->bundled_java) return;
+    /* A development tree may keep an unpacked runtime/jre beside the launcher. */
+    {
+        char java_path[MAX_PATH_LEN];
+        snprintf(java_path, sizeof(java_path), "%s/runtime/jre/bin/java%s", app->app_dir, EASY_EXE_SUFFIX);
+        if (file_exists(java_path)) {
+            snprintf(app->java_bin, sizeof(app->java_bin), "%s", java_path);
+            return;
+        }
+    }
 
     const char *env_java = getenv("EASYJ2ME_JAVA");
-    if (env_java && *env_java && file_exists(env_java)) snprintf(app->java_bin, sizeof(app->java_bin), "%s", env_java);
+    /* Note: once the bundled runtime is chosen, app->java_bin is set and no
+     * later branch overwrites it. */
+    if (!app->java_bin[0] && env_java && *env_java && file_exists(env_java))
+        snprintf(app->java_bin, sizeof(app->java_bin), "%s", env_java);
 
     if (!app->java_bin[0]) {
         const char *home = getenv("JAVA_HOME");
@@ -438,6 +566,7 @@ static void app_initialize_paths(App *app, const char *save_dir_arg)
         else join_path(app->save_dir, sizeof(app->save_dir), cwd, "save");
     }
     ensure_dir(app->save_dir);
+    snprintf(app->data_dir, sizeof(app->data_dir), "%s", app->save_dir);
     join_path(app->settings_path, sizeof(app->settings_path), app->save_dir, "settings.ini");
 
     /* J2ME games are read from a writable folder the player controls:
@@ -470,6 +599,7 @@ static void app_initialize_paths(App *app, const char *save_dir_arg)
     /* Java comes from the shared runtime the Gizlet runner mounts
      * (github.com/gizlet/runtime-java): PATH for bin/java, GIZLET_TOOLSET_* for
      * mount points, then the local development tree.  EASYJ2ME_JAVA wins. */
+    prefer_bundled_java(app);
     app_resolve_java(app);
     char host_jar[MAX_PATH_LEN];
     char api_jar[MAX_PATH_LEN];
@@ -509,6 +639,12 @@ static void app_check_runtime(App *app)
     char api_jar[MAX_PATH_LEN];
     join_path(api_jar, sizeof(api_jar), app->app_dir, "runtime/j2me-cli.jar");
     app->runtime_available = file_exists(app->java_bin) && file_exists(host_jar) && file_exists(api_jar);
+    app->bundle_debug = getenv("EASYJ2ME_DEBUG_PATHS") != NULL;
+    if (app->bundle_debug) {
+        fprintf(stderr, "paths: app=%s save=%s java=%s (bundled=%d) host=%s available=%d\n",
+                app->app_dir, app->save_dir, app->java_bin, (int)app->bundled_java, host_jar,
+                (int)app->runtime_available);
+    }
     if (!app->runtime_available) {
         snprintf(app->runtime_error, sizeof(app->runtime_error), "%s%s%s\n%s",
                  file_exists(app->java_bin) ? "" : tr(app->english, "缺少 Java 运行时；", "missing Java runtime; "),
@@ -653,8 +789,8 @@ static int controller_button_to_pad(Uint8 button)
     switch (button) {
         case SDL_CONTROLLER_BUTTON_Y: return PAD_Y;
         /* SDL calls south "A" and east "B"; Gizlet OS is the other way round. */
-        case SDL_CONTROLLER_BUTTON_A: return logic_sdl_ab_to_pad(true);
-        case SDL_CONTROLLER_BUTTON_B: return logic_sdl_ab_to_pad(false);
+        case SDL_CONTROLLER_BUTTON_A: return PAD_A;
+        case SDL_CONTROLLER_BUTTON_B: return PAD_B;
         case SDL_CONTROLLER_BUTTON_X: return PAD_X;
         case SDL_CONTROLLER_BUTTON_DPAD_UP: return PAD_DPAD_UP;
         case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return PAD_DPAD_DOWN;

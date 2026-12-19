@@ -277,7 +277,8 @@ int logic_effective_pad(int pad, bool swap_ab)
 
 int logic_sdl_ab_to_pad(bool sdl_button_a)
 {
-    return sdl_button_a ? PAD_B : PAD_A;
+    /* SDL south button == PAD_A on current Gizlet OS (east == PAD_B). */
+    return sdl_button_a ? PAD_A : PAD_B;
 }
 
 int logic_mapping_visible_first(const AppLogic *logic, int visible_rows)

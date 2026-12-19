@@ -21,8 +21,8 @@ FreeJ2ME emulator and styled after EasyMrp.  Put your `.jar` games in the J2ME f
   and frame pacing.
 - **J2ME directory picker**: browse folders on the handheld and switch the game folder without
   leaving the app.  Games in the folder and its subfolders are listed automatically; X refreshes.
-- Runs on Gizlet OS's shared OpenJDK runtime (`github.com/gizlet/runtime-java`), so no separate
-  Java install is needed.
+- Ships its own OpenJDK 8 runtime (unpacked on first launch), so no separate Java install is
+  needed; only the Gizlet OS libraries are required.
 
 ## Controls
 

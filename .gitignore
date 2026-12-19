@@ -19,3 +19,6 @@ build/pydeps/
 # Publish token must never be committed (it lives in %APPDATA%\Gizlet)
 publish.json
 .gzl
+
+# Downloaded runtimes and staged app trees
+assets/base/

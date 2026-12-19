@@ -394,8 +394,11 @@ static void test_gameplay_keys_and_return_home(void)
 
 static void test_ab_normalization_and_swap(void)
 {
-    CHECK(logic_sdl_ab_to_pad(true) == PAD_B, "SDL south is Gizlet B");
-    CHECK(logic_sdl_ab_to_pad(false) == PAD_A, "SDL east is Gizlet A");
+    CHECK(logic_sdl_ab_to_pad(true) == PAD_A, "SDL south is Gizlet A (post-update layout)");
+    CHECK(logic_sdl_ab_to_pad(false) == PAD_B, "SDL east is Gizlet B (post-update layout)");
+    CHECK(logic_effective_pad(PAD_A, true) == PAD_B, "GIZLET_SWAP_AB swaps A to B");
+    CHECK(logic_effective_pad(PAD_B, true) == PAD_A, "GIZLET_SWAP_AB swaps B to A");
+    CHECK(logic_effective_pad(PAD_A, false) == PAD_A, "no swap keeps A");
     CHECK(logic_effective_pad(PAD_A, false) == PAD_A && logic_effective_pad(PAD_B, false) == PAD_B, "no swap keeps A/B");
     CHECK(logic_effective_pad(PAD_A, true) == PAD_B && logic_effective_pad(PAD_B, true) == PAD_A, "GIZLET_SWAP_AB swaps A/B");
     CHECK(logic_effective_pad(PAD_SELECT, true) == PAD_SELECT && logic_effective_pad(PAD_DPAD_UP, true) == PAD_DPAD_UP,

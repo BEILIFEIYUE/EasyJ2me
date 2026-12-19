@@ -8,6 +8,9 @@
 - **Fixed emulator controls.** D-pad moves focus; A confirms/runs; B backs out; X refreshes (library)
   / sends key 0 (game); Y opens the game menu / sends left softkey; SELECT opens the program menu
   anywhere; START asks "返回主页？" (A exits to the library, B keeps playing).
+- **A/B after the Gizlet OS update:** SDL's south button is the physical A and the east button is B;
+  `controller_button_to_pad()` maps them identity.  `GIZLET_SWAP_AB=1` still swaps both for cards
+  that report the pre-update layout.
 - **Default key map** (`settings_reset_mappings`): Y=left softkey, A=right softkey, B=OK, X=0,
   D-pad=arrows, left stick=2/4/6/8, L3=5, L1=*, R1=#, L2=1, R2=3, right stick left/right=7/9.
   Keys are JDK AWT key codes (FreeJ2ME's original input tables): Enter=0x0D for OK, arrows 0x26/0x28/
@@ -25,9 +28,11 @@
 ## Protocol between the native front end and the Java host
 
 `src/host.c` starts `java -Xmx512m -cp <host.jar>:<api.jar> org.recompile.freej2me.EasyJ2meHost`
-with the working directory set to `<save_dir>/session` and stdout on a pipe.  The launcher is found
-in this order: `EASYJ2ME_JAVA`, `JAVA_HOME/bin/java`, `GIZLET_TOOLSET_*` mounts, `PATH` (the shared
-`github.com/gizlet/runtime-java` exports `bin/java`), then `<app_dir>/runtime/jre` for development.
+with the working directory set to `<save_dir>/session` and stdout on a pipe.  The launcher is the
+**bundled** one: first launch unpacks `runtime/jre.tar.gz` into `<save_dir>/jre` (marker
+`.easyj2me-jre8`) with `tar`, then uses `<save_dir>/jre/bin/java`.  `EASYJ2ME_JAVA`, `JAVA_HOME`,
+`GIZLET_TOOLSET_*`, `PATH` and `<app_dir>/runtime/jre` are only fallbacks, so the app never depends
+on a system JVM.
 On the device the host jars ship inside the `.gzl` (`runtime/bin`), while the game library
 lives in the writable save directory: `/home/j2me` if it exists and is writable, else
 `<save_dir>/j2me`.  `apps/j2me/BeanSaga.jar` ships in the package as the default library seed.
@@ -51,14 +56,13 @@ lives in the writable save directory: `/home/j2me` if it exists and is writable,
 ## Packaging
 
 - `gizlet.toml`: `id = "dev.easyj2me"`, `hosted = "gizlet.io/beilifeiyue/easyj2me"`,
-  `runtimes = ["github.com/gizlet/runtime-java"]` (no `runner`; Gizlet OS mounts the shared JRE),
-  `entry = "bin/easy-j2me"`, `category = "game"`,
-  `subcategories = ["emulator"]`.
+  `entry = "bin/easy-j2me"`, `category = "game"`, `subcategories = ["emulator"]`; no `runner`,
+  `runtimes` or `payload` (the Java runtime is bundled, not mounted).
 - `scripts/dev.py package` builds the aarch64 binary (`zig cc -target aarch64-linux-gnu.2.36`, only
   SDL2 linked), stages `bin/easy-j2me`, `apps/j2me/BeanSaga.jar`, fonts, licences and the host jars
-  (`runtime/easyj2me-host.jar`, `runtime/j2me-cli.jar`), and writes
-  `dist/dev.easyj2me-<version>-aarch64-unknown-linux-gnu-lite.gzl`.  The manifest is Schema 3 with
-  `runtimes` but no `runner`/`payload`: Gizlet OS mounts the shared Java runtime for us.
+  (`runtime/easyj2me-host.jar`, `runtime/j2me-cli.jar`) and `runtime/jre.tar.gz` (OpenJDK 8 from
+  `.tools/jre8-aarch64/*`, override with `EASYJ2ME_JRE8`), and writes
+  `dist/dev.easyj2me-<version>-aarch64-unknown-linux-gnu-lite.gzl` (~42 MiB).
 - The `.gzl` zip must not contain symlinks; all files are regular files inside the zip.
   `check-project.py` must report 0 errors before publishing; `scripts/dev.sh` is the documented entry.
 

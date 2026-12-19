@@ -23,12 +23,11 @@ components; each keeps its own licence.
 
 ## Java runtime
 
-- **Gizlet OS `github.com/gizlet/runtime-java`** (OpenJDK 21 JRE, `io.gizlet.runtime-java`) is a
-  declared runtime dependency: the Gizlet runner mounts it and exports `bin/java`.  It is not bundled
-  in this package.  OpenJDK licences: **GPL-2.0 with the Classpath Exception**
-  (`licenses/Java-Runtime-LICENSE.txt`, `licenses/Java-Runtime-ASSEMBLY-EXCEPTION.txt`).
-- For development the FreeJ2ME host was tested against Azul Zulu 8 and 21 on Windows; the same host
-  jar runs on the mounted runtime unchanged.
+- **OpenJDK 8 (8u514) aarch64 JRE**, bundled as `runtime/jre.tar.gz` and unpacked into the app's
+  save directory on first launch.  Licences: **GPL-2.0 with the Classpath Exception**
+  (`licenses/LICENSE`, `licenses/ASSEMBLY_EXCEPTION`, `licenses/THIRD_PARTY_README`).
+- The sources of the same release are published upstream (OpenJDK 8u514-b01); see
+  `licenses/runtime-java8-NOTICE.md` for the exact artefact paths.
 
 ## SDL2
 

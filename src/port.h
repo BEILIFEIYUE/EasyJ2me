@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 /*
  * Cross-platform shims so the same C11 code builds with Zig for the Gizlet
@@ -95,5 +96,22 @@ void u8_truncate(const char *in, char *out, size_t out_size, size_t max_chars);
 const char *u8_ellipsis(void);
 void native_to_utf8(const char *name, char *out, size_t out_size);
 size_t str_lower_copy(const char *in, char *out, size_t out_size);
+
+
+/* Fills out with the Java launcher inside a POSIX JRE tree (bin/java on POSIX,
+ * bin/java.exe when present on Windows). Returns true when the file is readable. */
+static inline bool easy_java_exe_path(const char *jre_dir, char *out, size_t out_size)
+{
+    FILE *probe;
+#ifdef _WIN32
+    snprintf(out, out_size, "%s/bin/java.exe", jre_dir);
+    probe = fopen(out, "rb");
+    if (probe) { fclose(probe); return true; }
+#endif
+    snprintf(out, out_size, "%s/bin/java", jre_dir);
+    probe = fopen(out, "rb");
+    if (probe) { fclose(probe); return true; }
+    return false;
+}
 
 #endif

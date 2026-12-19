@@ -1,13 +1,13 @@
 id = "dev.easyj2me"
 name = "EasyJ2me"
-version = "1.0.0"
+version = "1.1.0"
 hosted = "gizlet.io/beilifeiyue/easyj2me"
 kind = "app"
 category = "game"
 subcategories = ["emulator"]
 platform = "native"
-description = "Play your own J2ME (MIDP 2.0) .jar games on the handheld with EasyMrp-style menus, display scaling and key mapping. Runs on the shared OpenJDK Java runtime; ships with the original demo Bean Saga."
-descriptions = { zh-CN = "在掌机上运行你自己的 J2ME（MIDP 2.0）.jar 游戏：沿用 EasyMrp 的手柄优先界面、显示与按键映射菜单，使用系统共享的 OpenJDK Java 运行时；附带原创示例《豆豆大冒险》。" }
+description = "Play your own J2ME (MIDP 2.0) .jar games on the handheld with EasyMrp-style menus, display scaling and key mapping. Ships its own bundled OpenJDK 8 runtime and the original demo Bean Saga."
+descriptions = { zh-CN = "在掌机上运行你自己的 J2ME（MIDP 2.0）.jar 游戏：沿用 EasyMrp 的手柄优先界面、显示与按键映射菜单，内置 OpenJDK 8 运行时；附带原创示例《豆豆大冒险》。" }
 color = "#FFB84D"
 license = "GPL-3.0-only"
 runtime = 1
@@ -74,4 +74,3 @@ actions = { zh-CN = "询问是否返回主页；A 同意退出，B 继续游戏"
 target = "aarch64-unknown-linux-gnu"
 tier = "lite"
 entry = "bin/easy-j2me"
-runtimes = ["github.com/gizlet/runtime-java"]

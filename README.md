@@ -15,7 +15,7 @@ from any folder chosen in **SELECT → J2ME 目录**.
 | Native front end (C11 + SDL2) | `src/main.c`, `src/ui.c`, `src/host.c`, `src/settings.c`, `src/logic.c`, `src/layout.c`, `src/utf8.c` | Gamepad-first library, menus, display scaling, audio output and the host lifecycle. |
 | FreeJ2ME core (Java 8) | `freej2me-master/src` (upstream), `api/` (vendored copy of the MIDP/CLDC/Nokia/ASM classes) | The MIDlet runtime. `src/java/` holds the four classes EasyJ2me overrides. |
 | Overrides | `src/java/org/recompile/mobile/MIDletLoader.java`, `PlatformPlayer.java`, `src/java/org/recompile/freej2me/EasyJ2meHost.java`, `src/java/javafx/scene/canvas/WritableImage.java` | See "Porting notes" below. |
-| Java runtime | Gizlet OS `github.com/gizlet/runtime-java` | Declared as a package dependency, not bundled: the runner mounts it and exports `bin/java`. |
+| Bundled Java runtime | `runtime/jre.tar.gz` (OpenJDK 8 aarch64) | Unpacked into the save directory on first launch; the app never needs a system JVM. |
 | Demo MIDlet | `sample/BeanSaga.java` → `runtime/demo/BeanSaga.jar` | An original endless jumper written for this project; shipped as a legal, playable demo. |
 | Build scripts | `scripts/dev.py`, `scripts/make_frame_png.py`, `scripts/make_art.py`, `scripts/subset_font.py` | Test, build, capture and package. |
 
@@ -65,13 +65,15 @@ sends real arrow keys.  Settings live in `settings.ini` under the profile's save
    headless Gizlet runtime has no JavaFX.  A tiny `javafx.scene.canvas.WritableImage` stub keeps the
    same host jar runnable on both.
 6. **Build.**  `zig cc -target aarch64-linux-gnu.2.36` builds `bin/easy-j2me` from the seven C
-   sources with only SDL2 as a dynamic dependency (from Runtime 1).  The `.gzl` is a Schema 1 native
-   app that declares `runtimes = ["github.com/gizlet/runtime-java"]`; Gizlet OS mounts the shared
-   OpenJDK and the host jars (`runtime/easyj2me-host.jar`, `runtime/j2me-cli.jar`) run on it
-   unchanged.  No browser (web) package exists: the FreeJ2ME core needs a JVM, which the web player
-   does not provide.
+   sources with only SDL2 as a dynamic dependency (from Runtime 1).  `runtime/jre.tar.gz` carries an
+   OpenJDK 8 aarch64 JRE; the first launch unpacks it into `<save_dir>/jre` (marked with
+   `.easyj2me-jre8`) and the FreeJ2ME host runs on it.  No browser (web) package exists: the
+   FreeJ2ME core needs a JVM, which the web player does not provide.
 7. `scripts/squashfs.py` (pure-Python SquashFS 4.0 writer/reader with a round-trip test) is kept as
-   a packaging utility, but the published package no longer needs a SquashFS payload.
+   a packaging utility for SquashFS payloads; the published app does not need one.
+8. **Face buttons.**  Since the Gizlet OS update SDL's south button is the physical **A** and the
+   east button is **B**, so `controller_button_to_pad()` maps them straight through
+   (`EASYJ2ME_SWAP_AB`/`GIZLET_SWAP_AB=1` still swaps them for older cards).
 
 ## Build and test on the workstation
 
@@ -90,10 +92,13 @@ variables: `ZIG`, `JAVA_HOME` (a JDK 8 for compiling the host), `SDL2_INCLUDE`, 
 ## Verification status
 
 - **Unit tests:** 107 pure-C checks pass (`settings.c`, `layout.c`, `logic.c`).
-- **Desktop full-stack test:** the Windows preview with the embedded Java host (JDK 8) launched the
-  bundled demo, returned to the library on exit, and produced the Store captures in `store/`.
+- **Desktop full-stack test:** the Windows preview launched the bundled demo through the unpacked
+  runtime, returned to the library on exit, and produced the Store captures in `store/`.
 - **Packaging:** `check-project.py` reports 0 errors; the `.gzl` carries `bin/easy-j2me`,
-  `payload.sqfs` (host jars), the demo JAR, the font subset and licences.
+  `runtime/jre.tar.gz` (OpenJDK 8, 40 MiB), the host jars, the demo JAR, the font subset and
+  licences (42 MiB total).
+- **Bundled runtime on the desktop:** launched with only `runtime/` beside the binary and no
+  `EASYJ2ME_JAVA`, the preview unpacked the JRE on first launch and ran the demo on it.
 - **Real handheld:** the first package is published as a development build; A/B feel, frame pacing,
   sound and per-game compatibility on the physical R36S still need on-device play testing.
 
@@ -102,6 +107,6 @@ variables: `ZIG`, `JAVA_HOME` (a JDK 8 for compiling the host), `SDL2_INCLUDE`, 
 - EasyJ2me: GPL-3.0-only (see `LICENSE`).
 - FreeJ2ME runtime and MIDP/CLDC classes: GPL-3.0-only, by David Richardson (Recompile) and Saket
   Dandawate (Hex) and contributors; details in `THIRD_PARTY_NOTICES.md` and `licenses/`.
-- Java runtime: Gizlet OS `github.com/gizlet/runtime-java` (OpenJDK, GPL-2.0 with Classpath
-  Exception), used as a mounted dependency.
+- Bundled Java runtime: Eclipse Temurin / OpenJDK 8 aarch64 (GPL-2.0 with the Classpath Exception,
+  `licenses/LICENSE`, `licenses/THIRD_PARTY_README`).
 - UI font: GizletSans subset bundled for fallback, see `assets/fonts/NOTICE.txt`.

@@ -286,7 +286,7 @@ def _stage_common(stage: Path) -> None:
 
 
 def build_manifest(spec: dict, package: dict, version: str) -> dict:
-    """Schema 3 manifest: a native app that mounts the shared Java runtime."""
+    """Schema 1 manifest: a native app that carries its own Java 8 runtime."""
     manifest = {
         "schema": 3,
         "kind": "app",
@@ -297,14 +297,58 @@ def build_manifest(spec: dict, package: dict, version: str) -> dict:
         "target": package["target"],
         "tier": package["tier"],
         "entry": package["entry"],
-        "runtimes": package["runtimes"],
         "icon": "icon.png",
-        "platform": spec.get("platform", "native"),
     }
+    if "platform" in spec:
+        manifest["platform"] = spec["platform"]
     for key in ("names", "description", "descriptions", "color"):
         if key in spec:
             manifest[key] = spec[key]
     return manifest
+
+
+def find_base_runtime() -> Path | None:
+    """Locates the OpenJDK 8 aarch64 runtime to bundle (bin/java must exist)."""
+    env = os.environ.get("EASYJ2ME_JRE8")
+    candidates = [Path(env)] if env else []
+    candidates += [
+        ROOT / "assets" / "base" / "java-8",
+        ROOT / ".tools" / "jre8-aarch64" / "zulu8.98.0.201-ca-jre8.0.514-linux_aarch64",
+    ]
+    for pattern in ("jre8-aarch64/*", "jre8-aarch64/*/*"):
+        candidates += sorted((ROOT / ".tools").glob(pattern))
+    for candidate in candidates:
+        if candidate and (candidate / "bin" / "java").is_file():
+            return candidate
+    return None
+
+
+def build_jre_archive(jre: Path, output: Path) -> None:
+    """Writes a reproducible gzip tar holding the JRE tree under jre/."""
+    import tarfile
+
+    wanted = [jre / "bin", jre / "lib", jre / "release", jre / "LICENSE",
+              jre / "ASSEMBLY_EXCEPTION", jre / "THIRD_PARTY_README"]
+    with tarfile.open(output, "w:gz", compresslevel=6) as archive:
+        for item in wanted:
+            if not item.exists():
+                continue
+            for path in sorted([item, *item.rglob("*")]):
+                rel = "jre/" + path.relative_to(jre).as_posix()
+                info = archive.gettarinfo(str(path), arcname=rel)
+                info.uid = 0
+                info.gid = 0
+                info.uname = "root"
+                info.gname = "root"
+                info.mtime = 1700000000
+                if path.is_file():
+                    mode = 0o755 if (path.stat().st_mode & 0o111) or path.name == "java" else 0o644
+                    os.chmod(path, mode)
+                    with path.open("rb") as handle:
+                        archive.addfile(info, handle)
+                else:
+                    archive.addfile(info)
+    print(f"runtime/jre.tar.gz: {output.stat().st_size} bytes (from {jre})")
 
 
 def write_checksums(stage: Path) -> None:
@@ -332,7 +376,12 @@ def package_command(args: list[str]) -> int:
         if not required.is_file():
             raise SystemExit(f"missing {required}; run `dev.py jars` and `dev.py sample` first")
 
-    # stage = the .gzl root; payload-tree = the runtime payload tree.
+    base_runtime = find_base_runtime()
+    if base_runtime is None:
+        raise SystemExit(
+            "OpenJDK 8 aarch64 JRE not found. Put bin/java under one of .tools/jre8-aarch64/* "
+            "or assets/base/java-8, or set EASYJ2ME_JRE8 to the JRE directory.")
+
     stage_root = BUILD / "package"
     if stage_root.exists():
         shutil.rmtree(stage_root)
@@ -342,25 +391,31 @@ def package_command(args: list[str]) -> int:
     for path in sorted((ROOT / "assets" / "fonts").iterdir()):
         if path.is_file() and path.name != "EasyJ2meSans.ttf":
             shutil.copy2(path, stage_root / "assets" / "fonts" / path.name)
-    for note in ("FreeJ2ME-GPL-3.0.txt", "Java-Runtime-LICENSE.txt", "Java-Runtime-ASSEMBLY-EXCEPTION.txt",
-                 "Fonts-NOTICE.txt", "Atkinson-OFL.txt", "Noto-OFL.txt"):
+    for note in ("FreeJ2ME-GPL-3.0.txt", "Fonts-NOTICE.txt", "Atkinson-OFL.txt", "Noto-OFL.txt"):
         src_note = ROOT / "licenses" / note
         if src_note.is_file():
             shutil.copy2(src_note, stage_root / "licenses" / note)
-    # The whole app is read-only for the runner, so the J2ME library and the UI
-    # font travel with it; the data root is created beside its save folder.
+    for note in sorted((ROOT / "licenses" / "runtime-java8").glob("*")):
+        if note.is_file():
+            shutil.copy2(note, stage_root / "licenses" / note.name)
     (stage_root / "apps" / "j2me").mkdir(parents=True, exist_ok=True)
     shutil.copy2(sample_jar, stage_root / "apps" / "j2me" / "BeanSaga.jar")
     shutil.copy2(ROOT / "assets" / "fonts" / "EasyJ2meSans.ttf", stage_root / "assets" / "fonts" / "EasyJ2meSans.ttf")
 
-    # The FreeJ2ME host jars (built against OpenJDK 8, running on the mounted
-    # runtime-java JRE) live in the .gzl next to the native launcher.
-    (stage_root / "runtime").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(host_jar, stage_root / "runtime" / "easyj2me-host.jar")
-    shutil.copy2(api_jar, stage_root / "runtime" / "j2me-cli.jar")
+    # runtime/jre.tar.gz = the bundled OpenJDK 8 (aarch64) runtime.  The app
+    # unpacks it into its save directory on first launch and runs the FreeJ2ME
+    # host on it, so no system JVM is needed.
+    runtime_dir = stage_root / "runtime"
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    build_jre_archive(base_runtime, runtime_dir / "jre.tar.gz")
+    shutil.copy2(host_jar, runtime_dir / "easyj2me-host.jar")
+    shutil.copy2(api_jar, runtime_dir / "j2me-cli.jar")
+    if (runtime_dir / "jre.tar.gz").stat().st_size < 10 * 1024 * 1024:
+        raise SystemExit("runtime/jre.tar.gz looks too small; check the OpenJDK 8 source tree")
 
     manifest = build_manifest(spec, package, version)
-    (stage_root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    (stage_root / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     write_checksums(stage_root)
 
     DIST.mkdir(exist_ok=True)
@@ -372,8 +427,7 @@ def package_command(args: list[str]) -> int:
             info = zipfile.ZipInfo(rel, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.create_system = 3
-            executable = rel == ENTRY
-            info.external_attr = (0o100755 if executable else 0o100644) << 16
+            info.external_attr = ((0o100755 if rel == ENTRY else 0o100644) & 0xFFFF) << 16
             info.flag_bits |= 0x800
             archive.writestr(info, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
     print(f"package: {output} ({output.stat().st_size} bytes)")
