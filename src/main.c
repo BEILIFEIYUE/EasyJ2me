@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.9"
+#define EASYJ2ME_VERSION "1.5.10"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -1862,9 +1862,12 @@ static void audio_open(App *app)
 /* Rendering, loading and capture                                            */
 /* ------------------------------------------------------------------------- */
 
+static Uint64 g_render_count = 0;
+
 static void render_scene(App *app)
 {
     J2meUi *ui = &app->ui;
+    g_render_count++;
     int draw_w = app->window_width, draw_h = app->window_height;
     int out_w = draw_w, out_h = draw_h;
     if (!app->capture_mode && SDL_GetRendererOutputSize(app->renderer, &out_w, &out_h) == 0 && out_w > 0 && out_h > 0) {
@@ -2550,6 +2553,10 @@ int main(int argc, char *argv[])
     render_scene(&app);
     app.dirty = false;
 
+    if (getenv("EASYJ2ME_AUTOSTART") && app.programs.count > 0) {
+        app.logic.program_focus = 0;
+        app_start_program(&app, 0);
+    }
     while (app.running) {
         if (app.host_started && app.logic.screen == APP_SCREEN_RUNNING && app.logic.overlay == OVERLAY_NONE)
         app_dir_tick(&app);
@@ -2575,6 +2582,16 @@ int main(int argc, char *argv[])
                 int interval = 1000 / app.frame_cap;
                 Uint32 since = SDL_GetTicks() - app.last_present_ms;
                 tick = since >= (Uint32)interval ? 0 : (interval - (int)since);
+            } else if (app.logic.screen == APP_SCREEN_RUNNING && app.logic.overlay == OVERLAY_NONE) {
+                /* v1.5.10: the game frame arrives through frame.seq (a file), not
+                 * through an SDL event.  Sleeping the full 16 ms here after every
+                 * present halved the frame rate on the handheld: SDL_RenderPresent
+                 * with PRESENTVSYNC already waits for the next vblank, and on top
+                 * of that wait we idled another 16 ms.  While a game is on screen
+                 * poll with a 1 ms timeout instead so the next frame is picked up
+                 * as soon as the Java side writes it.  The user's explicit frame
+                 * rate limit (frame_cap) still applies above. */
+                tick = 1;
             }
             if (wait_ms < 0 || tick < wait_ms) wait_ms = tick;
         }
@@ -2593,6 +2610,20 @@ int main(int argc, char *argv[])
         if (app.dirty || startup_present) {
             render_scene(&app);
             app.dirty = false;
+        }
+        if (getenv("EASYJ2ME_PROFILE")) {
+            static Uint64 prof_t0 = 0, prof_r0 = 0, prof_i0 = 0, prof_last = 0;
+            Uint64 pn = SDL_GetTicks64();
+            if (prof_t0 == 0) { prof_t0 = pn; prof_r0 = g_render_count; prof_i0 = 0; prof_last = pn; }
+            if (pn - prof_last >= 2000) {
+                Uint64 total = pn - prof_t0;
+                fprintf(stderr, "EASYPROFN t=%llums iters=%llu renders=%llu (%.1f fps over window)\n",
+                        (unsigned long long)total, (unsigned long long)prof_i0,
+                        (unsigned long long)(g_render_count - prof_r0),
+                        (double)(g_render_count - prof_r0) * 1000.0 / (double)(pn - prof_last));
+                prof_last = pn; prof_r0 = g_render_count; prof_i0 = 0;
+            }
+            prof_i0++;
         }
     }
 

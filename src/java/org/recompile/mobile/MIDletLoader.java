@@ -504,11 +504,37 @@ public class MIDletLoader extends URLClassLoader
 
 	private byte[] instrument(InputStream stream) throws Exception
 	{
-		ClassReader reader = new ClassReader(stream);
+		// v1.5.10: read the class bytes first and skip ASM entirely when the
+		// constant pool has no "getResourceAsStream" string: the visitor below
+		// only rewrites that one call.  Parsing + rewriting every class with
+		// ASM was a big chunk of the slow class-loading time on the handheld.
+		ByteArrayOutputStream bo = new ByteArrayOutputStream();
+		byte[] buf = new byte[8192];
+		int n;
+		while ((n = stream.read(buf)) > 0) bo.write(buf, 0, n);
+		byte[] raw = bo.toByteArray();
+		if (!containsAscii(raw, "getResourceAsStream")) return raw;
+		ClassReader reader = new ClassReader(raw);
 		ClassWriter writer = new ClassWriter(0);
 		ClassVisitor visitor = new ASMVisitor(writer);
 		reader.accept(visitor, 0);
 		return writer.toByteArray();
+	}
+
+	private static boolean containsAscii(byte[] data, String text)
+	{
+		int n = text.length();
+		if (n == 0) return true;
+		outer:
+		for (int i = 0; i <= data.length - n; i++)
+		{
+			for (int j = 0; j < n; j++)
+			{
+				if ((data[i + j] & 0xFF) != text.charAt(j)) continue outer;
+			}
+			return true;
+		}
+		return false;
 	}
 
 	private class ASMVisitor extends ClassAdapter

@@ -208,3 +208,18 @@ first release; do not promote to stable without the player's approval.  Never co
   -Dsun.java2d.fontpath=<app_dir>/assets/fonts to the Java child (HostPaths.fontdir). SunFontManager (JDK8)
   reads that property and scans the dir directly with registerFontsInDir / registerFontsOnPath, bypassing
   fontconfig. See SunFontManager.java lines ~478-519 (dbgFontPath) and loadFonts() ~3316.
+
+- v1.5.10 perf investigation: the remaining slow-down after v1.5.7.  Native main loop used to sleep 16 ms in
+  SDL_WaitEventTimeout after every present while a game was running; with PRESENTVSYNC that doubled the frame
+  interval (16 ms vsync + 16 ms sleep).  Now wait=1 ms while RUNNING && overlay==NONE (frame_cap still wins).
+  Java hostLoop pace 16.7 -> 8 ms.  writeFrame reads the TYPE_INT_ARGB raster's DataBufferInt directly
+  (no getRGB copy; falls back if the raster is not plain).  MIDletLoader.instrument() skips ASM entirely when
+  the class bytes do not contain "getResourceAsStream" (huge class-load win on slow CPUs).
+  Env-gated diagnostics: EASYJ2ME_PROFILE=1 -> Java EASYPROF (hostLoop iters/frames/drain/pump/writeFrame ms per
+  2 s) + EASYHOT (20 ms stack sampler) lines in host.log, and native EASYPROFN (iters/renders fps per 2 s) on
+  stderr.  EASYJ2ME_AUTOSTART=1 (preview only) starts program 0 in windowed mode for perf runs.
+  Simulation harness: build/_perftest.py - pins preview+java.exe to CPU 0 (psutil) and runs N python hogs on
+  the same core.  RK3326 (4x Cortex-A35 1.3GHz) ~ 8-10x slower than this Ryzen 8845H core -> hogs=9.
+  Measured 帝王三国 menu: desktop ~27 fps; 9 hogs ~12.5 fps; sampler: game thread sleeps ~90% (its own frame
+  pacing), the rest is Java2D software paint (sun.java2d.loops.MaskBlit.MaskBlit = alpha blits) -> the
+  unavoidable part on a slow CPU; our own IO now costs < 1 ms/frame.

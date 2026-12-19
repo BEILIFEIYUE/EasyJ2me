@@ -194,6 +194,7 @@ public class EasyJ2meHost
 		}, "easyj2me-host");
 		loop.setPriority(Thread.MAX_PRIORITY);
 		loop.setDaemon(true);
+		if (PROF) startProfiler();
 		loop.start();
 
 		java.net.URL url;
@@ -275,27 +276,113 @@ public class EasyJ2meHost
 		return s;
 	}
 
+	/** Set EASYJ2ME_PROFILE=1 to print hostLoop timing summaries to host.log. */
+	private static final boolean PROF = System.getenv("EASYJ2ME_PROFILE") != null;
+
+	// ---- PROF only: statistical sampler (EASYJ2ME_PROFILE=1) -------------------
+	private static volatile boolean profRun = false;
+	private static final java.util.HashMap<String, Integer> profHits = new java.util.HashMap<String, Integer>();
+
+	private static void startProfiler()
+	{
+		profRun = true;
+		Thread pt = new Thread(new Runnable()
+		{
+			public void run()
+			{
+				while (profRun)
+				{
+					try
+					{
+						java.util.Map<Thread, StackTraceElement[]> all = Thread.getAllStackTraces();
+						java.util.HashMap<String, Integer> local = new java.util.HashMap<String, Integer>();
+						for (java.util.Map.Entry<Thread, StackTraceElement[]> e : all.entrySet())
+						{
+							Thread th = e.getKey();
+							if (th == Thread.currentThread()) continue;
+							String nm = th.getName();
+							if ("easyj2me-host".equals(nm) || "Signal Dispatcher".equals(nm)
+									|| "Finalizer".equals(nm) || "Reference Handler".equals(nm)
+									|| "Java2D Disposer".equals(nm)) continue;
+							StackTraceElement[] st = e.getValue();
+							if (st.length == 0) continue;
+							StackTraceElement f = st[0];
+							String key = nm + " | " + f.getClassName() + "." + f.getMethodName() + ":" + f.getLineNumber();
+							Integer old = local.get(key);
+							local.put(key, old == null ? 1 : old + 1);
+						}
+						synchronized (profHits)
+						{
+							for (java.util.Map.Entry<String, Integer> e : local.entrySet())
+							{
+								Integer old = profHits.get(e.getKey());
+								profHits.put(e.getKey(), old == null ? e.getValue() : old + e.getValue());
+							}
+						}
+						Thread.sleep(20);
+					}
+					catch (Throwable t) { }
+				}
+			}
+		}, "easyj2me-prof");
+		pt.setDaemon(true);
+		pt.start();
+	}
+
+	private static void profPrintHits()
+	{
+		java.util.List<java.util.Map.Entry<String, Integer>> list;
+		synchronized (profHits)
+		{
+			list = new java.util.ArrayList<java.util.Map.Entry<String, Integer>>(profHits.entrySet());
+			profHits.clear();
+		}
+		final java.util.List<java.util.Map.Entry<String, Integer>> fList = list;
+		java.util.Collections.sort(list, new java.util.Comparator<java.util.Map.Entry<String, Integer>>()
+		{
+			public int compare(java.util.Map.Entry<String, Integer> a, java.util.Map.Entry<String, Integer> b)
+			{
+				return b.getValue().compareTo(a.getValue());
+			}
+		});
+		System.out.println("EASYHOT begin samples=" + list.size());
+		for (int i = 0; i < list.size() && i < 14; i++)
+			System.out.println("   " + list.get(i).getValue() + "  " + list.get(i).getKey());
+		System.out.println("EASYHOT end");
+		System.out.flush();
+	}
+
 	private static void hostLoop()
 	{
 		long nextFrameNs = System.nanoTime();
+		long profStart = System.nanoTime();
+		long accDrain = 0, accPump = 0, accFrame = 0, accSleep = 0;
+		int profIters = 0, profFrames = 0;
 		while (true)
 		{
+			long t0 = System.nanoTime();
 			try
 			{
 				drainInput();
+				long t1 = System.nanoTime();
 				PlatformPlayer.pumpAudio();
+				long t2 = System.nanoTime();
 				if (framePending)
 				{
 					framePending = false;
 					writeFrame();
+					profFrames++;
 				}
+				long t3 = System.nanoTime();
+				if (PROF) { accDrain += t1 - t0; accPump += t2 - t1; accFrame += t3 - t2; }
 			}
 			catch (Throwable t)
 			{
 				// A transient file or paint error must not stop the loop.
 			}
-			nextFrameNs += 16666667L;
+			nextFrameNs += 8000000L;	// v1.5.10: pick up repaints faster (was 16.7 ms)
 			long sleep = nextFrameNs - System.nanoTime();
+			long ts0 = System.nanoTime();
 			if (sleep > 0)
 			{
 				try { Thread.sleep(sleep / 1000000L, (int)(sleep % 1000000L)); }
@@ -304,6 +391,23 @@ public class EasyJ2meHost
 			else
 			{
 				nextFrameNs = System.nanoTime();
+			}
+			if (PROF)
+			{
+				accSleep += System.nanoTime() - ts0;
+				profIters++;
+				if (System.nanoTime() - profStart >= 2000000000L)
+				{
+					System.out.println("EASYPROF iters=" + profIters + " frames=" + profFrames
+						+ " drain=" + (accDrain / 1000000L) + "ms pump=" + (accPump / 1000000L)
+						+ "ms writeFrame=" + (accFrame / 1000000L) + "ms sleep=" + (accSleep / 1000000L) + "ms");
+					System.out.flush();
+					profPrintHits();
+					profStart = System.nanoTime();
+					accDrain = accPump = accFrame = accSleep = 0;
+					profIters = 0;
+					profFrames = 0;
+				}
 			}
 		}
 	}
@@ -390,12 +494,33 @@ public class EasyJ2meHost
 			if (w <= 0 || h <= 0 || w > 800 || h > 800) return;
 			// v1.5.7: reuse the conversion buffers (previously a fresh int[w*h]
 			// and byte[w*h*2] were allocated every frame -> constant GC work on
-			// the handheld).  One getRGB for the whole image instead of one per row.
-			if (framePixels == null || framePixels.length != w * h) framePixels = new int[w * h];
+			// the handheld).
+			// v1.5.10: the LCD image is TYPE_INT_ARGB, so read its int[] raster
+			// directly instead of copying it through getRGB() every frame.
 			if (frameBytes565 == null || frameBytes565.length != w * h * 2) frameBytes565 = new byte[w * h * 2];
-			int[] line = framePixels;
+			int[] line = null;
+			try
+			{
+				if (image.getType() == java.awt.image.BufferedImage.TYPE_INT_ARGB)
+				{
+					java.awt.image.DataBuffer db = image.getRaster().getDataBuffer();
+					if (db instanceof java.awt.image.DataBufferInt && image.getRaster().getSampleModelTranslateX() == 0
+							&& image.getRaster().getSampleModelTranslateY() == 0)
+					{
+						int[] data = ((java.awt.image.DataBufferInt) db).getData();
+						int scan = image.getRaster().getSampleModel().getWidth();
+						if (scan == w && data.length >= w * h) line = data;
+					}
+				}
+			}
+			catch (Throwable t2) { line = null; }
+			if (line == null)
+			{
+				if (framePixels == null || framePixels.length != w * h) framePixels = new int[w * h];
+				line = framePixels;
+				image.getRGB(0, 0, w, h, line, 0, w);
+			}
 			byte[] rows = frameBytes565;
-			image.getRGB(0, 0, w, h, line, 0, w);
 			int o = 0;
 			for (int i = 0; i < w * h; i++)
 			{
