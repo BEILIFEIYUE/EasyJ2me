@@ -239,8 +239,15 @@ public class EasyJ2meHost
 		// native side creates that folder and passes it as DATA in start.txt.
 		File dataBase = null;
 		if (gameDataDir != null && gameDataDir.length() > 0) dataBase = new File(gameDataDir);
-		if (dataBase == null) dataBase = new File(dataDir.getAbsoluteFile().getParentFile(), "j2me-data");
-		dataBase.mkdirs();
+		if (dataBase == null || !ensureWritableDir(dataBase)) {
+			// v0.1.3: the per-game folder could not be created or written here; fall
+			// back to the app's plain data folder so RecordStore still has a home.
+			File fb = new File(dataDir.getAbsoluteFile().getParentFile(), "j2me-data");
+			if (!ensureWritableDir(fb)) fb = dataDir.getAbsoluteFile();
+			if (!ensureWritableDir(fb)) fb = dataDir.getAbsoluteFile();
+			System.out.println("easyj2me: data dir fallback: " + fb.getAbsolutePath());
+			dataBase = fb;
+		}
 		new File(dataBase, "rms").mkdirs();
 		String dp = dataBase.getAbsolutePath();
 		if (!dp.endsWith(File.separator)) dp += File.separator;
@@ -287,6 +294,23 @@ public class EasyJ2meHost
 			try { Thread.sleep(3600000L); }
 			catch (InterruptedException e) { }
 		}
+	}
+
+	/** v0.1.3: true when dir exists (or could be made) and a file can be written in it. */
+	private static boolean ensureWritableDir(File dir)
+	{
+		try
+		{
+			if (dir == null) return false;
+			if (!dir.isDirectory()) dir.mkdirs();
+			if (!dir.isDirectory()) return false;
+			File probe = new File(dir, ".easyj2me-write-test");
+			java.io.FileOutputStream out = new java.io.FileOutputStream(probe);
+			try { out.write(1); } finally { out.close(); }
+			probe.delete();
+			return true;
+		}
+		catch (Throwable t) { return false; }
 	}
 
 	private static void copyTree(File src, File dst) throws IOException

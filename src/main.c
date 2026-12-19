@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "0.1.2"
+#define EASYJ2ME_VERSION "0.1.3"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -2277,14 +2277,17 @@ static void app_tick_maintenance(App *app)
                 char tail[380];
                 host_log_tail(tail, sizeof(tail));
                 char message[720];
-                if (tail[0]) {
+                /* v0.1.3: a tail that is just Java stack frames ("at ...") is not
+                 * useful on screen; keep the toast clean and copy the log. */
+                bool tail_is_stack = (strncmp(tail, "at ", 3) == 0);
+                if (tail[0] && !tail_is_stack) {
                     snprintf(message, sizeof(message), "%s：%s",
                              tr(app->english, "游戏已退出", "The game exited"), tail);
-                    app_copy_host_log(app);
                 } else {
                     snprintf(message, sizeof(message), "%s",
                              tr(app->english, "游戏已退出", "The game exited"));
                 }
+                app_copy_host_log(app);
                 app_finish_game_exit(app, message, tail[0] ? 15000 : 2500);
             } else {
                 char message[720];

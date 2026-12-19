@@ -79,8 +79,9 @@ public class RecordStore
 		}
 		catch (Exception e)
 		{
-			//System.out.println("> Problem Creating Record Store Path: "+rmsPath);
-			System.out.println(e.getMessage());
+			// v0.1.3: include the exception in host.log for diagnostics.
+			System.out.println("Problem Creating Record Store Path: "+rmsPath);
+			e.printStackTrace();
 			throw(new RecordStoreException("Problem Creating Record Store Path "+rmsPath));
 		}
 		file = new File(rmsFile);
@@ -103,8 +104,8 @@ public class RecordStore
 			}
 			catch (Exception e)
 			{
-				//System.out.println("> Problem Opening Record Store (createIfNecessary "+createIfNecessary+"): "+rmsFile);
-				System.out.println(e.getMessage());
+				System.out.println("Problem Opening Record Store (createIfNecessary "+createIfNecessary+"): "+rmsFile);
+				e.printStackTrace();
 				throw(new RecordStoreException("Problem Opening Record Store (createIfNecessary "+createIfNecessary+"): "+rmsFile));
 			}
 		}

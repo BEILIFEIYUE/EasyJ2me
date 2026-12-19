@@ -200,14 +200,11 @@ public class MIDletLoader extends URLClassLoader
 				c = c.getCause();
 			else break;
 		}
+		// v0.1.3: keep the on-screen message to the exception chain; the full stack
+		// trace stays in host.log / easyj2me-last.log.
 		StringBuilder sb = new StringBuilder();
 		sb.append(e);
-		if (c != e)
-		{
-			sb.append(" -> ").append(c);
-			StackTraceElement[] st = c.getStackTrace();
-			for (int i = 0; i < st.length && i < 4; i++) sb.append(" @ ").append(st[i]);
-		}
+		if (c != e) sb.append(" -> ").append(c);
 		return sb.toString();
 	}
 

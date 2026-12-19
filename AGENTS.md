@@ -344,3 +344,13 @@ first release; do not promote to stable without the player's approval.  Never co
   host_write_start_file).  EasyJ2meHost sets MobilePlatform.dataPath to that folder (rms subdir created); the old
   v1.5.13 workDir/rms probe is gone.  Old <workDir>/rms/<suite> is copied once into the new folder when present.
   app_delete_program removes the per-jar data folder together with the JAR (remove_tree).
+
+- v0.1.3: (a) CS狙击手 (photo: MIDlet construction failed NPE @ b.c) crashes because its constructor calls
+  RecordStore.openRecordStore('save') then getRecord(1) inside try/catch; if open throws (game swallows it in null())
+  p stays null -> closeRecordStore NPE escapes -> constructor fails.  Preview shows the normal path prints a
+  caught InvalidRecordIDException and keeps running.  Defensive fix: EasyJ2meHost.ensureWritableDir() probes the
+  per-game DATA dir; if that is not writable it falls back to <save_dir's parent>/j2me-data then session dir and
+  prints 'easyj2me: data dir fallback: ...' to host.log.  RecordStore now printStackTrace()s path/open failures
+  (only on errors) and MIDletLoader.describeFailure no longer appends the @ stack frames to the toast text.
+  (b) the old '游戏已退出：at sun.reflect...' stack toast (photo from v1.5.12): if host_log_tail() starts with 'at '
+  the tail is not put into the toast (message stays 游戏已退出), log is still copied.
