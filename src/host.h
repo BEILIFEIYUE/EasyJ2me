@@ -65,6 +65,9 @@ bool host_start(const HostPaths *paths, HostStatus *status);
 void host_stop(void);
 bool host_running(void);
 
+/* Last error from opening/writing input.bin (for diagnostics). */
+const char *host_input_error(void);
+
 /* Tail of the Java host log for error reporting (single line). */
 void host_log_tail(char *out, size_t out_size);
 

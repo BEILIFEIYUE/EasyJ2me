@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.1"
+#define EASYJ2ME_VERSION "1.5.2"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -1054,6 +1054,7 @@ static void app_send_source(App *app, int source, bool pressed);
 static bool app_source_is_direction(int source);
 static void app_set_dir_request(App *app, int source, bool pressed);
 static void app_send_dir_key(App *app, int dir, bool pressed);
+static void app_key_debug_toast(App *app, int key, bool sent);
 
 
 /* Raw physical button: menus use it directly; while a MIDlet runs, directions
@@ -1327,7 +1328,10 @@ static void app_send_dir_key(App *app, int dir, bool pressed)
     int target = app_dir_target(app, dir);
     if (target == J2ME_TARGET_NONE) return;
     int key = settings_target_keycode(target);
-    if (key && app->host_started) host_send_key(key, pressed);
+    if (key && app->host_started) {
+        bool ksent = host_send_key(key, pressed);
+        if (pressed) app_key_debug_toast(app, key, ksent);
+    }
 }
 
 /* Re-emits the direction keys currently pressed (after a mapping change). */
@@ -1544,13 +1548,32 @@ static void app_directory_fill(App *app)
     logic_set_directory_count(&app->logic, b->count);
 }
 
+/* TEMPORARY diagnostic (v1.5.2): every game key press shows a toast so the
+ * player can tell us whether the button reached the emulator front end and
+ * whether writing it to the Java host succeeded. */
+static void app_key_debug_toast(App *app, int key, bool sent)
+{
+    char message[200];
+    if (sent) {
+        snprintf(message, sizeof(message), "%s %d %s", tr(app->english, "按键", "Key"), key,
+                 tr(app->english, "已发送到模拟器", "sent to the emulator"));
+    } else {
+        snprintf(message, sizeof(message), "%s %d %s：%s", tr(app->english, "按键", "Key"), key,
+                 tr(app->english, "发送失败", "send failed"), host_input_error());
+    }
+    app_set_toast(app, message, 900);
+}
+
 static void app_execute_effects(App *app, LogicEffects *effects)
 {
     for (int i = 0; i < effects->count; ++i) {
         const LogicEffect *effect = &effects->items[i];
         switch (effect->kind) {
             case LOGIC_EFFECT_J2ME_EVENT:
-                if (app->host_started) host_send_key(effect->value, effect->pressed != 0);
+                if (app->host_started) {
+                    bool ksent = host_send_key(effect->value, effect->pressed != 0);
+                    if (effect->pressed) app_key_debug_toast(app, effect->value, ksent);
+                }
                 break;
             case LOGIC_EFFECT_SAVE_SETTINGS:
                 if (app->editing_profile >= 0) {

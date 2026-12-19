@@ -45,6 +45,8 @@ typedef struct HostState {
 
 static HostState g_host;
 
+static char g_input_error[128];
+
 static bool host_open_input(void);
 
 #ifdef _WIN32
@@ -767,7 +769,7 @@ void host_stop(void)
 static bool host_open_input(void)
 {
     if (g_host.input_fd >= 0) return true;
-    if (!g_host.media_dir[0]) return false;
+    if (!g_host.media_dir[0]) { snprintf(g_input_error, sizeof(g_input_error), "no media dir"); return false; }
     char path[1300];
     snprintf(path, sizeof(path), "%s/input.bin", g_host.media_dir);
 #ifdef _WIN32
@@ -775,7 +777,15 @@ static bool host_open_input(void)
 #else
     g_host.input_fd = open(path, O_WRONLY | O_APPEND);
 #endif
+    if (g_host.input_fd < 0) snprintf(g_input_error, sizeof(g_input_error), "%s", strerror(errno));
     return g_host.input_fd >= 0;
+}
+
+/* Last error text from opening/writing the input channel (for the on-screen
+ * key diagnostic). */
+const char *host_input_error(void)
+{
+    return g_input_error;
 }
 
 static bool host_append_input(const char *line)
