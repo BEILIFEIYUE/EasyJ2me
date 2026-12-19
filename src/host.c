@@ -41,6 +41,7 @@ typedef struct HostState {
     char out_buf[8192];
     size_t out_len;
     bool status_seen;
+    long status_checked_size;   /* host.log size at the last status_error() read */
 } HostState;
 
 static HostState g_host;
@@ -670,6 +671,11 @@ bool host_status_error(char *out, size_t out_size)
     fseek(f, 0, SEEK_END);
     long size = ftell(f);
     if (size < 0) size = 0;
+    /* v1.5.20: host.log only grows (the status line is written once).  If its
+     * size has not changed since the previous check there is nothing new to
+     * find - skip the 64 KB tail read + malloc done every 400 ms. */
+    if (size == g_host.status_checked_size) { fclose(f); return false; }
+    g_host.status_checked_size = size;
     long start = size > 65536 ? size - 65536 : 0;
     fseek(f, start, SEEK_SET);
     size_t cap = (size_t)(size - start) + 1;

@@ -291,3 +291,10 @@ first release; do not promote to stable without the player's approval.  Never co
   Measurements (preview, 帝王三国, 14 s steady, pinned core, preview+java CPU time): base v1.5.18 3.58-3.81 s,
   new 2.89-3.06 s (~20% less CPU); fps unchanged ~27 (game-paced). hogs=9 runs are very noisy.
   'EASYBG cache built' temp print confirmed SDL render target works in the preview (software) renderer.
+
+- v1.5.20 perf pass 2: adaptive idle poll in the main loop: last_activity_ms is set whenever app.dirty was true after
+  app_tick_maintenance (new frame) or SDL_WaitEventTimeout returned an event; when RUNNING && overlay NONE the
+  tick is 1 ms while idle<80ms, 4 ms up to 300ms, 16 ms after that (was unconditionally 1 ms).  host_status_error()
+  now remembers host.log's size in g_host.status_checked_size and skips the 64KB tail read+malloc when the size
+  did not change (host.log only grows).  Experiment: -XX:+UseSerialGC on the java command line made no clear CPU
+  difference (3.22/3.00 vs ~3.0 s), so it was reverted - default GC stays.

@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.19"
+#define EASYJ2ME_VERSION "1.5.20"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -2605,10 +2605,12 @@ int main(int argc, char *argv[])
         app.logic.program_focus = 0;
         app_start_program(&app, 0);
     }
+    Uint64 last_activity_ms = SDL_GetTicks64();
     while (app.running) {
         if (app.host_started && app.logic.screen == APP_SCREEN_RUNNING && app.logic.overlay == OVERLAY_NONE)
         app_dir_tick(&app);
     app_tick_maintenance(&app);
+        if (app.dirty) last_activity_ms = SDL_GetTicks64();
         if (app.dirty) {
             render_scene(&app);
             app.dirty = false;
@@ -2638,8 +2640,15 @@ int main(int argc, char *argv[])
                  * of that wait we idled another 16 ms.  While a game is on screen
                  * poll with a 1 ms timeout instead so the next frame is picked up
                  * as soon as the Java side writes it.  The user's explicit frame
-                 * rate limit (frame_cap) still applies above. */
-                tick = 1;
+                 * rate limit (frame_cap) still applies above.
+                 * v1.5.20: when nothing has arrived (frame or input) for a while
+                 * the 1 ms poll is pure idle spinning, so back off: 1 ms while
+                 * active, 4 ms after 80 ms idle, 16 ms after 300 ms idle.  Any
+                 * new frame or event resets last_activity_ms and the fast poll. */
+                Uint64 idle = SDL_GetTicks64() - last_activity_ms;
+                if (idle >= 300) tick = 16;
+                else if (idle >= 80) tick = 4;
+                else tick = 1;
             }
             if (wait_ms < 0 || tick < wait_ms) wait_ms = tick;
         }
@@ -2648,6 +2657,7 @@ int main(int argc, char *argv[])
         SDL_Event event;
         int got = SDL_WaitEventTimeout(&event, wait_ms);
         if (got) {
+            last_activity_ms = SDL_GetTicks64();
             app_handle_event(&app, &event);
             int drained = 1;
             while (drained < 64 && SDL_PollEvent(&event)) {
