@@ -1539,15 +1539,63 @@ void ui_draw_overlay(J2meUi *ui, const UiScene *scene)
     }
 }
 
+/* Number of lines ui_wrapped() would produce for this text. */
+static int ui_wrapped_lines(J2meUi *ui, float max_width, float size, const char *text)
+{
+    char line[512];
+    size_t used = 0;
+    int lines = 0;
+    const char *p = text;
+    while (true) {
+        if (*p == '\0' || *p == '\n') {
+            line[used] = '\0';
+            if (used > 0) ++lines;
+            used = 0;
+            if (*p == '\0') break;
+            ++p;
+            continue;
+        }
+        const char *start = p;
+        utf8_next(&p);
+        size_t bytes = (size_t)(p - start);
+        if (used + bytes >= sizeof(line)) {
+            if (used > 0) ++lines;
+            used = 0;
+        }
+        memcpy(line + used, start, bytes);
+        used += bytes;
+        line[used] = '\0';
+        if (ui_text_width(ui, size, line) > max_width && used > bytes) {
+            used -= bytes;
+            line[used] = '\0';
+            ++lines;
+            used = 0;
+            memcpy(line, start, bytes);
+            used = bytes;
+            line[used] = '\0';
+        }
+    }
+    return lines > 0 ? lines : 1;
+}
+
 static void render_toast(J2meUi *ui, const UiScene *scene)
 {
     if (!scene->toast || !scene->toast[0] || !scene->toast_visible) return;
+    float maxw = ui->vw - 24.0f;
+    if (maxw < 120.0f) maxw = 120.0f;
     float tw = ui_text_width(ui, FONT_CAPTION, scene->toast) + 28.0f;
-    if (tw > ui->vw - 24.0f) tw = ui->vw - 24.0f;
+    if (tw > maxw) tw = maxw;
+    float textw = tw - 28.0f;
+    /* Short toasts stay one line; a long one (e.g. the Java launch error)
+     * wraps instead of being cut off with an ellipsis. */
+    int lines = ui_wrapped_lines(ui, textw, FONT_CAPTION, scene->toast);
+    float lh = 31.0f;
+    float th = (float)lines * lh + 14.0f;
     float x = (ui->vw - tw) * 0.5f;
-    float y = ui->vh - 96.0f;
-    ui_round_outline(ui, x, y, tw, 42.0f, 12.0f, color_rgba(255, 184, 77, 150), color_rgba(12, 25, 42, 248));
-    ui_text_ellipsis(ui, x + 14.0f, y + 6.0f, FONT_CAPTION, PAL.accent_soft, scene->toast, tw - 28.0f);
+    float y = ui->vh - 96.0f - (float)(lines - 1) * lh;
+    if (y < 10.0f) y = 10.0f;
+    ui_round_outline(ui, x, y, tw, th, 12.0f, color_rgba(255, 184, 77, 150), color_rgba(12, 25, 42, 248));
+    ui_wrapped(ui, x + 14.0f, y + 6.0f, textw, FONT_CAPTION, PAL.accent_soft, scene->toast, lh, false, 0.0f);
 }
 
 void ui_draw_loading(J2meUi *ui, const UiScene *scene)

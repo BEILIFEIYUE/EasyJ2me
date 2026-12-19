@@ -80,11 +80,18 @@ default lives at `/home/EasyJ2me` (created when missing and used if writable), e
 
 The Java host's stdout/stderr are redirected to `<save_dir>/session/host.log` (not
 a pipe nobody drains: a full pipe would block the JVM).  When the host dies before
-its session files appear, `app_wait_host_status()` attaches the last ~200 chars of
-that log to the toast and copies the full file to `<save_dir>/host.log`.  The
-log also records `execv(<java>) failed: <errno text>` when the binary cannot be
-executed at all.  `EASYJ2ME_DEBUG_PATHS=1` makes the native side print the
-resolved java/app/save paths to stderr (desktop preview only).
+its session files appear, `app_wait_host_status()` asks `host_log_tail()` for the
+reason and puts it in the toast.  `host_log_tail()` skips the launch header lines
+and, if the log holds `EASYJ2ME {"ok":false,...,"error":"..."}`, decodes that JSON
+error field (including \uXXXX escapes) and any stack-trace lines after it; without
+a status line it falls back to the last non-header lines.  The full log is copied
+to `<save_dir>/host.log`.  The toast wraps onto multiple lines when the text does
+not fit one line (`render_toast` + `ui_wrapped_lines`).  The child also records
+`execv(<java>) failed: <errno text>` when the binary cannot be executed at all.
+Java gets `-Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8` on POSIX so non-ASCII
+JAR names work whatever the launcher locale is.  `EASYJ2ME_DEBUG_PATHS=1` makes
+the native side print the resolved java/app/save paths to stderr (desktop preview
+only).
 
 ## Packaging
 

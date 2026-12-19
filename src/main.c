@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.2.2"
+#define EASYJ2ME_VERSION "1.2.3"
 #define MAX_PATH_LEN 1024
 #define FAVORITES_MAX 16384
 /* 8-way pad synthesis: the D-pad and the left stick are merged into one
@@ -800,7 +800,7 @@ static bool app_wait_host_status(App *app, Uint32 max_wait_ms)
             return true;
         }
         if (!host_running()) {
-            char tail[200];
+            char tail[380];
             host_log_tail(tail, sizeof(tail));
             if (tail[0]) {
                 snprintf(app->host_error, sizeof(app->host_error), "%s: %s",

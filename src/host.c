@@ -369,6 +369,10 @@ bool host_start(const HostPaths *paths, HostStatus *status)
     int argc = 0;
     argv[argc++] = paths->java_bin;
     argv[argc++] = "-Xmx512m";
+    /* The JAR path travels as text; force UTF-8 so non-ASCII file names work
+     * whatever the launcher's locale is. */
+    argv[argc++] = "-Dfile.encoding=UTF-8";
+    argv[argc++] = "-Dsun.jnu.encoding=UTF-8";
     for (int i = 0; i < opt_count; ++i) argv[argc++] = opts[i];
     argv[argc++] = "-cp";
     argv[argc++] = paths->classpath;
@@ -454,10 +458,50 @@ bool host_start(const HostPaths *paths, HostStatus *status)
     return true;
 }
 
+/* Appends one UTF-8 encoded code point to dst (capacity cap, used index *used). */
+static void append_utf8_cp(char *dst, size_t cap, size_t *used, unsigned int cp)
+{
+    char tmp[4];
+    size_t n = 0;
+    if (cp < 0x80) { tmp[n++] = (char)cp; }
+    else if (cp < 0x800) {
+        tmp[n++] = (char)(0xC0 | (cp >> 6));
+        tmp[n++] = (char)(0x80 | (cp & 0x3F));
+    } else if (cp < 0x10000) {
+        tmp[n++] = (char)(0xE0 | (cp >> 12));
+        tmp[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        tmp[n++] = (char)(0x80 | (cp & 0x3F));
+    } else {
+        tmp[n++] = (char)(0xF0 | (cp >> 18));
+        tmp[n++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        tmp[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        tmp[n++] = (char)(0x80 | (cp & 0x3F));
+    }
+    if (*used + n < cap) {
+        memcpy(dst + *used, tmp, n);
+        *used += n;
+    }
+}
+
+static unsigned int hex4(const char *s)
+{
+    unsigned int v = 0;
+    for (int i = 0; i < 4; ++i) {
+        char c = s[i];
+        v <<= 4;
+        if (c >= '0' && c <= '9') v |= (unsigned int)(c - '0');
+        else if (c >= 'a' && c <= 'f') v |= (unsigned int)(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') v |= (unsigned int)(c - 'A' + 10);
+    }
+    return v;
+}
+
 /* Copies the interesting part of <session>/host.log as one line (newlines
  * become " | ") so the front end can show why the Java runtime did not start.
  * The launch header (java path / classpath) is skipped: those lines are long
- * and never the reason, and the toast can only show a single short line. */
+ * and never the reason.  If the Java host reported a JSON status with an
+ * "error" field, that decoded message is shown first (the JSON has non-ASCII
+ * text as \uXXXX escapes); any following stack-trace lines come after it. */
 void host_log_tail(char *out, size_t out_size)
 {
     if (!out || out_size == 0) return;
@@ -469,7 +513,7 @@ void host_log_tail(char *out, size_t out_size)
     fseek(f, 0, SEEK_END);
     long size = ftell(f);
     if (size < 0) size = 0;
-    char raw[1200];
+    char raw[2400];
     long want = size > (long)sizeof(raw) - 1 ? (long)sizeof(raw) - 1 : size;
     long start = size - want;
     fseek(f, start, SEEK_SET);
@@ -479,7 +523,7 @@ void host_log_tail(char *out, size_t out_size)
 
     /* Keep the non-header lines, dropping the first (possibly partial) line
      * when the read started in the middle of the file. */
-    char filtered[1000];
+    char filtered[2000];
     size_t fo = 0;
     const char *p = raw;
     bool first = start > 0;
@@ -503,9 +547,63 @@ void host_log_tail(char *out, size_t out_size)
     }
     filtered[fo] = '\0';
 
+    char combined[1600];
+    size_t co = 0;
+    char *status = strstr(filtered, "EASYJ2ME {");
+    char *ep = status ? strstr(status, "\"error\":\"") : NULL;
+    if (status && ep) {
+        char *after = strchr(status, '\n');
+        if (after) *after = '\0';
+        const char *q = ep + 9;
+        while (*q && *q != '"' && co + 8 < sizeof(combined)) {
+            if (*q == '\\' && q[1]) {
+                ++q;
+                char c = *q++;
+                if (c == 'n') c = '\n';
+                else if (c == 'r') c = '\r';
+                else if (c == 't') c = '\t';
+                else if (c == 'u' && q[0] && q[1] && q[2] && q[3]) {
+                    unsigned int cp = hex4(q);
+                    q += 4;
+                    if (cp >= 0xD800 && cp <= 0xDBFF && q[0] == '\\' && q[1] == 'u') {
+                        unsigned int low = hex4(q + 2);
+                        if (low >= 0xDC00 && low <= 0xDFFF) {
+                            cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                            q += 6;
+                        }
+                    }
+                    append_utf8_cp(combined, sizeof(combined), &co, cp);
+                    continue;
+                }
+                combined[co++] = c;
+            } else {
+                combined[co++] = *q++;
+            }
+        }
+        combined[co] = '\0';
+        if (after && after[1]) {
+            size_t rest_len = strlen(after + 1);
+            while (rest_len > 0 && (after[1 + rest_len - 1] == '\n' || after[1 + rest_len - 1] == '\r'))
+                after[1 + --rest_len] = '\0';
+            if (rest_len > 0 && co + 4 < sizeof(combined)) {
+                combined[co++] = '\n';
+                size_t copy = rest_len;
+                if (co + copy >= sizeof(combined)) copy = sizeof(combined) - co - 1;
+                memcpy(combined + co, after + 1, copy);
+                co += copy;
+                combined[co] = '\0';
+            }
+        }
+    } else {
+        size_t copy = fo;
+        if (copy >= sizeof(combined)) copy = sizeof(combined) - 1;
+        memcpy(combined, filtered, copy);
+        combined[copy] = '\0';
+    }
+
     size_t o = 0;
-    for (size_t i = 0; i < fo && o + 1 < out_size; ++i) {
-        char c = filtered[i];
+    for (size_t i = 0; combined[i] && o + 1 < out_size; ++i) {
+        char c = combined[i];
         if (c == '\n' || c == '\r') {
             if (o == 0 || out[o - 1] == ' ') continue;
             if (o + 4 >= out_size) break;
