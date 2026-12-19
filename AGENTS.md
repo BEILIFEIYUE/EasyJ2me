@@ -203,3 +203,8 @@ first release; do not promote to stable without the player's approval.  Never co
   GizletSans-Regular.ttf is a ~9.8MB sub set (ASCII/Latin/punct/kana/CJK 4E00-9FFF/fullwidth) of GizletSans.
   host_launch() writes <session>/easyj2me-fonts.conf (dir=<app_dir>/assets/fonts, cachedir=<save_dir>/fontcache)
   into HostPaths.fontconfig; host.c sets FONTCONFIG_FILE in the POSIX child before execv (Windows path unchanged).
+
+- v1.5.9: v1.5.8's FONTCONFIG_FILE did not help on the device (still "No fonts found"). Now host.c also passes
+  -Dsun.java2d.fontpath=<app_dir>/assets/fonts to the Java child (HostPaths.fontdir). SunFontManager (JDK8)
+  reads that property and scans the dir directly with registerFontsInDir / registerFontsOnPath, bypassing
+  fontconfig. See SunFontManager.java lines ~478-519 (dbgFontPath) and loadFonts() ~3316.

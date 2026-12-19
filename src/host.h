@@ -50,6 +50,7 @@ typedef struct HostPaths {
     int lcd_width;
     int lcd_height;
     char fontconfig[1024];   /* generated fontconfig file for the bundled AWT font (POSIX) */
+    char fontdir[1024];      /* dir with the bundled TTF(s); passed as -Dsun.java2d.fontpath */
 } HostPaths;
 
 typedef struct HostStatus {

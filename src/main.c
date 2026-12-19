@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.5.8"
+#define EASYJ2ME_VERSION "1.5.9"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -856,6 +856,7 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
             fclose(fc);
             snprintf(paths.fontconfig, sizeof(paths.fontconfig), "%s", conf_path);
         }
+        snprintf(paths.fontdir, sizeof(paths.fontdir), "%s/assets/fonts", app->app_dir);
     }
 
     HostStatus status;

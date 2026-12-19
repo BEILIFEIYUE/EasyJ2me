@@ -377,6 +377,15 @@ bool host_start(const HostPaths *paths, HostStatus *status)
      * whatever the launcher's locale is. */
     argv[argc++] = "-Dfile.encoding=UTF-8";
     argv[argc++] = "-Dsun.jnu.encoding=UTF-8";
+    /* v1.5.9: on the handheld fontconfig yields no fonts (FONTCONFIG_FILE alone
+     * did not help in 1.5.8), so give the JDK its own font search path.  The
+     * SunFontManager reads "sun.java2d.fontpath" on Linux and scans that
+     * directory directly with registerFontsInDir(). */
+    static char fontpath_opt[1200];
+    if (paths->fontdir[0]) {
+        snprintf(fontpath_opt, sizeof(fontpath_opt), "-Dsun.java2d.fontpath=%s", paths->fontdir);
+        argv[argc++] = fontpath_opt;
+    }
     for (int i = 0; i < opt_count; ++i) argv[argc++] = opts[i];
     argv[argc++] = "-cp";
     argv[argc++] = paths->classpath;
