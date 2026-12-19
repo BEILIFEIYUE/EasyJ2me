@@ -67,11 +67,16 @@ def round_rect(draw: ImageDraw.ImageDraw, box, radius, fill=None, outline=None, 
 
 
 def make_icon() -> Image.Image:
-    """EasyMrp-style tile: J2ME phone glyph above, "EasyJ2me" beneath.
+    """The EasyJ2me icon.
 
-    The design (rounded tile, dark glyph block, ink-coloured wordmark) lives in
-    scripts/icon_design.py; the tile colour is the J2ME Loader launcher colour.
+    The hand-made `store/icon.png` (the user's orange coffee-cup icon, flattened
+    to a full-bleed square by scripts/normalize_icon.py) is the single source of
+    truth.  Earlier artwork from scripts/icon_design.py is only a fallback when
+    no icon.png exists yet.
     """
+    icon_path = STORE / "icon.png"
+    if icon_path.is_file():
+        return Image.open(icon_path).convert("RGB")
     import icon_design
 
     return icon_design.build()
@@ -154,9 +159,9 @@ def main() -> int:
             img = img.resize((1024, 768), Image.LANCZOS)
         img.save(STORE / out)
         print(f"{out}: {img.size}")
+    if not (STORE / "icon.png").is_file():
+        make_icon().resize((512, 512), Image.LANCZOS).save(STORE / "icon.png")
     icon = make_icon()
-    icon = icon.resize((512, 512), Image.LANCZOS)
-    icon.save(STORE / "icon.png")
     icon.resize((64, 64), Image.LANCZOS).save(STORE / "icon-64.png")
     icon.resize((128, 128), Image.LANCZOS).save(STORE / "icon-128.png")
     cover = make_cover()

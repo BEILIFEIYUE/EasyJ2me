@@ -16,9 +16,12 @@ four 60 px rows with a two-line hint footer, and the overlays use full-height 60
 Larger displays scale every design unit proportionally (`ui->scale`), so text stays sharp at
 1024x768 and above.
 
-The icon is `scripts/icon_design.py`: the Java coffee-cup glyph (orange steam, light-blue cup and
-saucer; no "Java" word, no phone) above an orange **EasyJ2me** wordmark on the J2ME Loader purple
-tile (`#525AA0`). The in-app header mark is drawn with the same shape (`draw_logo` in `ui.c`).
+The icon is the hand-made `assets/icon-user.png`: an orange tile with a dark navy rounded card
+holding the white coffee-cup glyph, and **EasyJ2me** underneath.  Its rounded corners are flattened
+to a full-bleed square by `scripts/normalize_icon.py` into `store/icon.png` (the Store rounds
+launcher corners itself).  `scripts/make_art.py` reads that icon for the cover and preview sizes;
+the in-app header mark (`draw_logo` in `ui.c`) echoes the same orange / navy / white cup design.
+`scripts/icon_design.py` is only the fallback generator when no `icon.png` exists.
 
 ## What is in the box
 

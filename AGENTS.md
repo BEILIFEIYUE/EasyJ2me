@@ -86,9 +86,11 @@ default lives at `/home/EasyJ2me` (created when missing and used if writable), e
   (`runtime/easyj2me-host.jar`, `runtime/j2me-cli.jar`) and `runtime/jre.tar.gz` (OpenJDK 8 from
   `.tools/jre8-aarch64/*`, override with `EASYJ2ME_JRE8`), and writes
   `dist/dev.easyj2me-<version>-aarch64-unknown-linux-gnu-lite.gzl` (~33 MiB).
-- Icon: `scripts/icon_design.py` — Java coffee-cup glyph (orange steam, light-blue cup/saucer, no
-  "Java" word, no phone) over an orange "EasyJ2me" wordmark on the full-bleed J2ME Loader purple
-  tile #525AA0; `scripts/make_art.py` and the in-app `draw_logo()` reuse the same design.
+- Icon: the hand-made `assets/icon-user.png` (orange tile, dark navy card, white coffee-cup glyph,
+  "EasyJ2me" underneath) is the source of truth.  `scripts/normalize_icon.py` flattens its rounded
+  corners into the full-bleed `store/icon.png` (required by check-project.py / Gizlet rounding);
+  `scripts/make_art.py` reads that file for the cover and preview sizes, and `draw_logo()` in
+  `ui.c` draws a vector echo of the same icon.  `scripts/icon_design.py` is only a fallback.
 - UI type: `logic.h` defines `FONT_CAPTION=24`, `FONT_BODY=26`, `FONT_TITLE=34`,
   `FONT_HEADER=40`; `ui_text`/`ui_text_width` enforce the 24 px floor at 640x480 and the layouts
   are sized for it (library rows 60 px, two-line hint footer, full-height 608 px overlays).
