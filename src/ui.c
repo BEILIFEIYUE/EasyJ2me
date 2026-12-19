@@ -1481,14 +1481,14 @@ static void render_overlay_about(J2meUi *ui, const UiScene *scene)
     const char *lines_en[] = {
         "A J2ME (MIDP 2.0 / CLDC) game player for Gizlet OS, FreeJ2ME core (GPL-3.0).",
         "Runtime: OpenJDK 8 bundled with the app; no system Java needed.",
-        "Put .jar files in /home/EasyJ2me, or pick another folder in the menu.",
+        "Put .jar files in /media/tf1/EasyJ2me, or pick another folder in the menu.",
         "SELECT opens the menu, START asks to return home, A and B confirm and go back.",
         "The bundled Bean Saga is an original demo; UI modelled on EasyMrp."
     };
     const char *lines_zh[] = {
         "Gizlet OS 上的 J2ME（MIDP 2.0 / CLDC）游戏播放器，FreeJ2ME 内核（GPL-3.0）。",
         "运行时：应用内置 OpenJDK 8，无需系统 Java。",
-        "把 .jar 放入 /home/EasyJ2me，或在菜单中选择其他文件夹。",
+        "把 .jar 放入 /media/tf1/EasyJ2me，或在菜单中选择其他文件夹。",
         "SELECT 打开菜单，START 询问返回主页，A/B 确认与返回。",
         "内置《豆豆大冒险》为原创示例；界面参考 EasyMrp。"
     };

@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.3.1"
+#define EASYJ2ME_VERSION "1.3.2"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -567,6 +567,59 @@ static void app_resolve_java(App *app)
     }
 }
 
+/* Counts .jar files (recursively, up to depth 4) below dir; 0 on any error. */
+static int count_jars_in(const char *dir, int depth)
+{
+#ifdef _WIN32
+    (void)dir; (void)depth; return 0;
+#else
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    int count = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.') continue;
+        char path[MAX_PATH_LEN];
+        join_path(path, sizeof(path), dir, e->d_name);
+        struct stat st;
+        if (lstat(path, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            if (depth < 4) count += count_jars_in(path, depth + 1);
+        } else if (S_ISREG(st.st_mode)) {
+            size_t n = strlen(e->d_name);
+            if (n > 4 && easy_strcasecmp(e->d_name + n - 4, ".jar") == 0) ++count;
+        }
+        if (count > 0) break;
+    }
+    closedir(d);
+    return count;
+#endif
+}
+
+/* One-time move of the library: when the new TF-card default has no JARs yet
+ * but the old /home/EasyJ2me default does, copy them over (the old folder is
+ * left untouched).  A marker in the save dir makes this run only once, so a
+ * game the player later deletes from the new folder is not resurrected. */
+static void migrate_legacy_jars_once(App *app, const char *new_root)
+{
+#ifndef _WIN32
+    char marker[MAX_PATH_LEN];
+    join_path(marker, sizeof(marker), app->save_dir, ".migrated-tf1");
+    if (file_exists(marker)) return;
+    const char *legacy = "/home/EasyJ2me";
+    if (strcmp(new_root, legacy) != 0 && count_jars_in(new_root, 0) == 0 && count_jars_in(legacy, 0) > 0) {
+        char cmd[MAX_PATH_LEN * 2 + 64];
+        snprintf(cmd, sizeof(cmd), "cp -R -n \"%s/.\" \"%s/\" >/dev/null 2>&1", legacy, new_root);
+        int rc = system(cmd);
+        (void)rc;
+    }
+    FILE *m = fopen(marker, "wb");
+    if (m) { fputs("1\\n", m); fclose(m); }
+#else
+    (void)app; (void)new_root;
+#endif
+}
+
 static void app_initialize_paths(App *app, const char *save_dir_arg)
 {
     char cwd[MAX_PATH_LEN];
@@ -594,22 +647,27 @@ static void app_initialize_paths(App *app, const char *save_dir_arg)
 
     /* J2ME games are read from a writable folder the player controls:
      * EASYJ2ME_DATA_DIR, a -d/--data-dir argument, or the default directory.
-     * On Gizlet OS the default is /home/EasyJ2me (created when missing); when
-     * that is not writable (desktop preview, restricted profile) it falls back
-     * to <save_dir>/j2me so the same tree keeps working everywhere. */
+     * On Gizlet OS the default is the TF card's /media/tf1/EasyJ2me (created
+     * when missing).  If that is not writable (no card, desktop preview) it
+     * falls back to the old /home/EasyJ2me, then <save_dir>/j2me. */
     bool device = getenv("GIZLET_APP_DIR") != NULL;
     if (device) {
-        char probe[MAX_PATH_LEN];
-        ensure_dir("/home/EasyJ2me");
-        join_path(probe, sizeof(probe), "/home/EasyJ2me", ".easyj2me-probe");
-        FILE *f = fopen(probe, "wb");
-        if (f) {
-            fclose(f);
-            remove(probe);
-            snprintf(app->default_data_root, sizeof(app->default_data_root), "%s", "/home/EasyJ2me");
+        static const char *const roots[] = { "/media/tf1/EasyJ2me", "/home/EasyJ2me" };
+        for (int r = 0; r < 2 && !app->default_data_root[0]; ++r) {
+            char probe[MAX_PATH_LEN];
+            ensure_dir(roots[r]);
+            join_path(probe, sizeof(probe), roots[r], ".easyj2me-probe");
+            FILE *f = fopen(probe, "wb");
+            if (f) {
+                fclose(f);
+                remove(probe);
+                snprintf(app->default_data_root, sizeof(app->default_data_root), "%s", roots[r]);
+            }
         }
         if (!app->default_data_root[0]) {
             join_path(app->default_data_root, sizeof(app->default_data_root), app->save_dir, "j2me");
+        } else if (strcmp(app->default_data_root, "/media/tf1/EasyJ2me") == 0) {
+            migrate_legacy_jars_once(app, app->default_data_root);
         }
     } else {
         join_path(app->default_data_root, sizeof(app->default_data_root), app->save_dir, "j2me");

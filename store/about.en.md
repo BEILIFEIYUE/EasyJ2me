@@ -4,7 +4,7 @@
 
 EasyJ2me is a gamepad-first J2ME (MIDP 2.0 / CLDC) game player for Gizlet OS, built from the
 FreeJ2ME emulator and styled after EasyMrp.  Put your `.jar` games in the J2ME folder (default
-`/home/EasyJ2me`), pick one in the library and play.  No commercial games are included; the bundled
+`/media/tf1/EasyJ2me`), pick one in the library and play.  No commercial games are included; the bundled
 *Bean Saga* is an original demo written for this app.
 
 ## Features

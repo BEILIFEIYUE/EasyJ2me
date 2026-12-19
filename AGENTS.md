@@ -19,7 +19,7 @@
   host applies newest-press priority for opposite directions and re-presses an older held key when
   the newer one is released (`logic.c::recompute_program_targets`).
 - **No bundled commercial content.** Only the original demo `runtime/demo/BeanSaga.jar` ships in
-  `runtime/demo/`; user `.jar` files are read from the J2ME directory (default `/home/EasyJ2me`) and are
+  `runtime/demo/`; user `.jar` files are read from the J2ME directory (default `/media/tf1/EasyJ2me`) and are
   never auto-deleted.  Deleting a game only removes the file the player confirmed.
 - **Display settings** (position, mode, orientation, frame rate) follow EasyMrp: AUTO = fit,
   integer 2x–6x clamp to the largest fitting scale, output never overflows the screen.  The logical
@@ -60,8 +60,10 @@ with the working directory set to `<save_dir>/session` and stdout on a pipe.  Th
 `GIZLET_TOOLSET_*`, `PATH` and `<app_dir>/runtime/jre` are only fallbacks, so the app never depends
 on a system JVM.
 On the device the host jars ship inside the `.gzl` (`runtime/bin`), while the game library
-default lives at `/home/EasyJ2me` (created when missing and used if writable), else
-`<save_dir>/j2me`.  `apps/j2me/BeanSaga.jar` ships in the package as the default library seed.
+default lives at `/media/tf1/EasyJ2me` (TF card, created when missing and used if writable);
+if that is not writable it falls back to `/home/EasyJ2me`, then `<save_dir>/j2me`.  On the
+first launch that picks the TF default, JARs found in the old `/home/EasyJ2me` are copied there
+once (`migrate_legacy_jars_once`, marker `<save_dir>/.migrated-tf1`; the old folder is kept).  `apps/j2me/BeanSaga.jar` ships in the package as the default library seed.
 
 - `start.txt` (written by `host_write_start_file`):
   `WIDTH\t<n>`, `HEIGHT\t<n>`, `WORK\t<game dir>`, `PATH\t<absolute jar path>` — one field per line

@@ -117,6 +117,7 @@ bool settings_load(Settings *settings, const char *path)
     if (!file) return false;
     char line[1200];
     int mapping_version = 0;
+    int screen_auto_ver = 0;
     while (fgets(line, sizeof(line), file)) {
         char *text = trim(line);
         if (!*text || *text == '#') continue;
@@ -127,6 +128,7 @@ bool settings_load(Settings *settings, const char *path)
         char *value = trim(eq + 1);
         int number = parse_int(value, 0);
         if (strcmp(key, "mapping_version") == 0) mapping_version = number;
+        else if (strcmp(key, "screen_auto_ver") == 0) screen_auto_ver = number;
         else if (strcmp(key, "position") == 0 && settings_valid_position(number)) settings->position = number;
         else if (strcmp(key, "mode") == 0 && settings_valid_mode(number)) settings->mode = number;
         else if (strcmp(key, "screen_size") == 0 && settings_valid_screen_size(number)) settings->screen_size = number;
@@ -153,6 +155,11 @@ bool settings_load(Settings *settings, const char *path)
     /* Migration from the first default map (L2=1, R2=3, right stick 7/9) to
      * the current one (L2=7, R2=9, right stick left/right = * and #).  Only
      * untouched defaults are converted, so a custom mapping is never lost. */
+    /* Settings written before AUTO existed always carried screen_size=0
+     * (the then-default 240x320) even when the player never chose a size.
+     * Files without this marker therefore start on AUTO; a manual choice made
+     * from v1.3.x on is saved together with the marker and is kept. */
+    if (screen_auto_ver < 1) settings->screen_size = SCREEN_SIZE_AUTO;
     if (mapping_version < 2) {
         if (settings->mapping[PAD_L2] == J2ME_TARGET_KEY_1) settings->mapping[PAD_L2] = J2ME_TARGET_KEY_7;
         if (settings->mapping[PAD_R2] == J2ME_TARGET_KEY_3) settings->mapping[PAD_R2] = J2ME_TARGET_KEY_9;
@@ -176,6 +183,7 @@ bool settings_save(const Settings *settings, const char *path)
     fprintf(file, "phone=%d\n", settings->phone);
     fprintf(file, "volume=%d\n", settings->volume);
     fprintf(file, "mapping_version=%d\n", 2);
+    fprintf(file, "screen_auto_ver=%d\n", 1);
     fprintf(file, "data_dir=%s\n", settings->data_dir);
     fprintf(file, "last_jar=%s\n", settings->last_jar);
     for (int i = 0; i < MAP_SOURCE_COUNT; ++i) {

@@ -3,7 +3,7 @@
 **在 R36S 掌机上运行你自己收集的 J2ME 游戏。**
 
 EasyJ2me 是面向 Gizlet OS 的手柄优先 J2ME（MIDP 2.0 / CLDC）模拟器。它基于 FreeJ2ME 模拟核心移植，
-沿用 EasyMrp 的界面与交互方式。把 `.jar` 游戏放进 J2ME 目录（默认 `/home/EasyJ2me`），在游戏库中选择并
+沿用 EasyMrp 的界面与交互方式。把 `.jar` 游戏放进 J2ME 目录（默认 `/media/tf1/EasyJ2me`），在游戏库中选择并
 按 A 即可开始。本应用不附带任何商业游戏；内置的《豆豆大冒险》是为本应用原创的示例游戏。
 
 ## 功能
