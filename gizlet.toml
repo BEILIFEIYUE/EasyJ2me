@@ -1,7 +1,7 @@
 id = "dev.easyj2me"
-hosted = "gizlet.io/beilifeiyue/easyj2me"
 name = "EasyJ2me"
 version = "1.0.0"
+hosted = "gizlet.io/beilifeiyue/easyj2me"
 kind = "app"
 category = "game"
 subcategories = ["emulator"]
