@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.2.4"
+#define EASYJ2ME_VERSION "1.2.5"
 #define MAX_PATH_LEN 1024
 #define FAVORITES_MAX 16384
 /* 8-way pad synthesis: the D-pad and the left stick are merged into one
@@ -1803,7 +1803,18 @@ static void app_tick_maintenance(App *app)
     if (app->host_started) {
         if (!host_running()) {
             if (app->host_status_ready && app->host_status_ok) {
-                app_finish_game_exit(app, tr(app->english, "游戏已退出", "The game exited"), 2500);
+                char tail[380];
+                host_log_tail(tail, sizeof(tail));
+                char message[720];
+                if (tail[0]) {
+                    snprintf(message, sizeof(message), "%s：%s",
+                             tr(app->english, "游戏已退出", "The game exited"), tail);
+                    app_copy_host_log(app);
+                } else {
+                    snprintf(message, sizeof(message), "%s",
+                             tr(app->english, "游戏已退出", "The game exited"));
+                }
+                app_finish_game_exit(app, message, tail[0] ? 15000 : 2500);
             } else {
                 char message[720];
                 snprintf(message, sizeof(message), tr(app->english, "%s 意外停止：%s", "%s stopped unexpectedly: %s"),

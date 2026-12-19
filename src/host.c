@@ -602,6 +602,25 @@ void host_log_tail(char *out, size_t out_size)
                 combined[co] = '\0';
             }
         }
+    } else if (status) {
+        /* The host started fine and reported ok:true.  Keep the other lines
+         * (messages printed by the MIDlet or a JVM crash report) but drop the
+         * status JSON itself: it is noise in a toast. */
+        size_t pre = (size_t)(status - filtered);
+        if (pre > 0 && filtered[pre - 1] == '\n') --pre;
+        if (pre >= sizeof(combined)) pre = sizeof(combined) - 1;
+        memcpy(combined, filtered, pre);
+        co = pre;
+        char *after = strchr(status, '\n');
+        if (after && after[1] && co + 2 < sizeof(combined)) {
+            if (co) combined[co++] = '\n';
+            size_t rest_len = strlen(after + 1);
+            size_t copy = rest_len;
+            if (co + copy >= sizeof(combined)) copy = sizeof(combined) - co - 1;
+            memcpy(combined + co, after + 1, copy);
+            co += copy;
+        }
+        combined[co] = '\0';
     } else {
         size_t copy = fo;
         if (copy >= sizeof(combined)) copy = sizeof(combined) - 1;
