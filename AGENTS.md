@@ -229,3 +229,10 @@ first release; do not promote to stable without the player's approval.  Never co
   (L2/R2/right stick).  app_copy_host_log now also writes <data_root>/easyj2me-last.log (TF card) so the player
   can send us the log.  Java logs "EASYKEY +/- <key> -> <current Displayable class>" to host.log.
   capture --keys accepts < > (right stick left/right through app_handle_axis).
+
+- v1.5.13: device log showed RecordStore still failing with ENOENT: /home/EasyJ2me/./rms/<app>/<name> =>
+  RecordStoreException in the MIDlet startApp.  /home/EasyJ2me (WORK) exists but the app cannot create files in
+  it.  EasyJ2meHost now probes by creating <work>/rms/.easyj2me-write-test; if that fails it sets
+  MobilePlatform.dataPath to <session>/j2me-data/ (dataDir.getAbsoluteFile().getParentFile()).  Log prints
+  "EASYJ2ME rms probe: ... ok=false" and "EASYJ2ME RMS dir fallback: ...".  Keys were confirmed delivered in
+  that log: EASYKEY +/- 56/54/-6 -> CGame.

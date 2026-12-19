@@ -230,16 +230,38 @@ public class EasyJ2meHost
 			if (target.isDirectory())
 			{
 				System.setProperty("user.dir", target.getAbsolutePath());
-				// v1.5.6: FreeJ2ME's RecordStore builds its paths from
-				// MobilePlatform.dataPath ("" by default) + "./rms/...".
-				// Relative paths resolve against the real cwd here while
-				// user.dir now points at the J2ME folder, so RMS failed with
-				// "the system cannot find the path specified".  Give RMS the
-				// absolute data path instead.
-				String dp = target.getAbsolutePath();
-				if (!dp.endsWith(File.separator)) dp += File.separator;
-				Mobile.getPlatform().dataPath = dp;
 			}
+			// v1.5.13: RecordStore data needs a WRITABLE directory.  On the handheld
+			// /home/EasyJ2me (the WORK folder) exists but the app cannot create files
+			// in it: Files.createDirectories() returned normally (the folder existed)
+			// while File.createNewFile() failed with "No such file or directory".
+			// Probe it and fall back to <save_dir>/j2me-data.
+			String base = null;
+			try
+			{
+				File probe = new File(target, "rms");
+				probe.mkdirs();
+				File test = new File(probe, ".easyj2me-write-test");
+				boolean ok = test.createNewFile();
+				if (ok) ok = test.delete();
+				if (ok && probe.isDirectory()) base = target.getAbsolutePath();
+				System.out.println("EASYJ2ME rms probe: " + probe.getAbsolutePath() + " ok=" + ok
+						+ " canWrite=" + probe.canWrite());
+			}
+			catch (Throwable t)
+			{
+				System.out.println("EASYJ2ME rms probe failed: " + t);
+			}
+			if (base == null)
+			{
+				File fb = new File(dataDir.getAbsoluteFile().getParentFile(), "j2me-data");
+				fb.mkdirs();
+				base = fb.getAbsolutePath();
+				System.out.println("EASYJ2ME RMS dir fallback: " + base);
+			}
+			String dp = base;
+			if (!dp.endsWith(File.separator)) dp += File.separator;
+			Mobile.getPlatform().dataPath = dp;
 		}
 
 		Thread midlet = new Thread(null, new Runnable()
