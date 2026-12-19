@@ -332,3 +332,5 @@ first release; do not promote to stable without the player's approval.  Never co
   probe/fallback logic stays, only the prints are gone).  hostLoop simplified (no prof accumulators).
   Kept: the EASYJ2ME {...} status line and host.log header (host_status_error depends on them), silent developer
   env overrides EASYJ2ME_JAVA/DATA_DIR/JAVA_OPTS/FONT/WINDOW, and the --capture-* preview options.
+
+- v0.1.1 (new address): the old hosted gizlet gizlet.io/beilifeiyue/easyj2me (id dev.easyj2me) was deleted via the Gizlet publish console (the API DELETE returns browser_required), then a new hosted gizlet was created at gizlet.io/beilifeiyue/ej2me with the same id dev.easyj2me and version 0.1.1.  EASYJ2ME_VERSION = 0.1.1.  First build v0.1.1-dev.1 = stable (build #1).  Old URL now 404; new API /api/v1/gizlets/gizlet.io/beilifeiyue/ej2me.

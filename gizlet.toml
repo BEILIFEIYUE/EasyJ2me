@@ -1,7 +1,7 @@
 id = "dev.easyj2me"
 name = "EasyJ2me"
-version = "1.6.1"
-hosted = "gizlet.io/beilifeiyue/easyj2me"
+version = "0.1.1"
+hosted = "gizlet.io/beilifeiyue/ej2me"
 kind = "app"
 category = "game"
 subcategories = ["emulator"]
