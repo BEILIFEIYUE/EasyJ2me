@@ -3,8 +3,8 @@
 ## Product rules that must stay true
 
 - **Button-first, controller only.** Mouse motion, buttons, wheel and touch never drive the UI.
-  A/B follow Gizlet OS's baseline (east = A, south = B); `GIZLET_SWAP_AB=1` swaps them once in
-  `app_handle_pad()`.  SDL labels the south face button "A"; `logic_sdl_ab_to_pad()` converts it.
+  A/B follow the current Gizlet OS baseline (south = A, east = B); `GIZLET_SWAP_AB=1` swaps them once
+  in `app_handle_pad()` for cards with the pre-update layout.
 - **Fixed emulator controls.** D-pad moves focus; A confirms/runs; B backs out; X refreshes (library)
   / sends key 0 (game); Y opens the game menu / sends left softkey; SELECT opens the program menu
   anywhere; START asks "返回主页？" (A exits to the library, B keeps playing).
