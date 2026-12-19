@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "1.3.2"
+#define EASYJ2ME_VERSION "1.4.0"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -93,6 +93,9 @@ typedef struct App {
     int pending_load_index;
     bool starting_program;
     char starting_name[256];
+    char starting_rel[512];
+    bool host_wait_start;          /* host launched, waiting for session files (non-blocking) */
+    Uint64 host_wait_deadline;
     bool runtime_available;
     bool about_overlay;
     char runtime_error[512];
@@ -813,6 +816,7 @@ static void app_finish_game_exit(App *app, const char *toast, Uint32 toast_ms)
 {
     logic_set_library(&app->logic, app->programs.count);
     app->starting_program = false;
+    app->host_wait_start = false;
     host_clear_all(app);
     memset(app->source_down, 0, sizeof(app->source_down));
     memset(app->source_key, 0, sizeof(app->source_key));
@@ -888,39 +892,63 @@ static void app_copy_host_log(App *app)
     fclose(out);
 }
 
-static bool app_wait_host_status(App *app, Uint32 max_wait_ms)
+/* Non-blocking replacement for the old app_wait_host_status() loop.  The UI
+ * thread never sleeps waiting for the Java host: app_start_program() arms
+ * host_wait_start and the main loop calls this on every tick.  While waiting,
+ * the logic already sees APP_SCREEN_RUNNING, so SELECT opens the program menu
+ * at any time (even if the JVM takes many seconds to come up). */
+static void app_poll_start_wait(App *app)
 {
-    Uint64 deadline = SDL_GetTicks64() + max_wait_ms;
-    while (SDL_GetTicks64() < deadline) {
-        if (host_session_files_ready()) {
-            app->host_status_ready = true;
-            app->host_status_ok = true;
-            return true;
+    if (!app->host_wait_start) return;
+    if (host_session_files_ready()) {
+        app->host_wait_start = false;
+        app->host_status_ready = true;
+        app->host_status_ok = true;
+        app->starting_program = false;
+        if (app->starting_rel[0]) {
+            snprintf(app->settings.last_jar, sizeof(app->settings.last_jar), "%s", app->starting_rel);
+            settings_save(&app->settings, app->settings_path);
         }
-        if (!host_running()) {
-            char tail[380];
-            host_log_tail(tail, sizeof(tail));
-            if (tail[0]) {
-                snprintf(app->host_error, sizeof(app->host_error), "%s: %s",
-                         tr(app->english, "Java 运行时未能启动", "the Java runtime did not start"), tail);
-            } else {
-                snprintf(app->host_error, sizeof(app->host_error), "%s",
-                         tr(app->english, "Java 运行时未能启动", "the Java runtime did not start"));
-            }
-            app_copy_host_log(app);
-            return false;
-        }
-        SDL_Event ev;
-        while (SDL_PollEvent(&ev)) {
-            if (ev.type == SDL_QUIT) app->running = false;
-        }
-        easy_sleep_ms(4);
+        app_take_frame(app);
+        app->dirty = true;
+        return;
     }
-    snprintf(app->host_error, sizeof(app->host_error), "%s",
-             tr(app->english, "启动超时", "the game did not start in time"));
-    app_copy_host_log(app);
-    return false;
+    if (!host_running()) {
+        char tail[380];
+        host_log_tail(tail, sizeof(tail));
+        if (tail[0]) {
+            snprintf(app->host_error, sizeof(app->host_error), "%s: %s",
+                     tr(app->english, "Java 运行时未能启动", "the Java runtime did not start"), tail);
+        } else {
+            snprintf(app->host_error, sizeof(app->host_error), "%s",
+                     tr(app->english, "Java 运行时未能启动", "the Java runtime did not start"));
+        }
+        app_copy_host_log(app);
+        char message[720];
+        snprintf(message, sizeof(message), tr(app->english, "无法启动 %s：%s", "Could not start %s: %s"),
+                 app->starting_name,
+                 app->host_error[0] ? app->host_error : tr(app->english, "MIDlet 未能启动", "the MIDlet did not start"));
+        app->host_wait_start = false;
+        app->starting_program = false;
+        host_clear_all(app);
+        logic_set_library(&app->logic, app->programs.count);
+        app_set_toast(app, message, 7500);
+        app->dirty = true;
+        return;
+    }
+    if (SDL_GetTicks64() >= app->host_wait_deadline) {
+        snprintf(app->host_error, sizeof(app->host_error), "%s",
+                 tr(app->english, "启动超时", "the game did not start in time"));
+        app_copy_host_log(app);
+        app->host_wait_start = false;
+        app->starting_program = false;
+        host_clear_all(app);
+        logic_set_library(&app->logic, app->programs.count);
+        app_set_toast(app, app->host_error, 7500);
+        app->dirty = true;
+    }
 }
+
 
 /* ------------------------------------------------------------------------- */
 /* Input                                                                     */
@@ -1406,6 +1434,12 @@ static void app_handle_pad(App *app, int pad, bool pressed)
         return;
     }
     pad = logic_effective_pad(pad, app->swap_ab);
+    if (app->starting_program && app->logic.overlay == OVERLAY_NONE && pad != PAD_SELECT) {
+        /* The JVM is still coming up: swallow game buttons (so no stray keys
+         * queue up), but SELECT always opens the program menu.  Once the menu
+         * is open every button goes through the normal menu handling below. */
+        return;
+    }
     if (app->logic.screen == APP_SCREEN_RUNNING && app->logic.overlay == OVERLAY_NONE && app_source_is_direction(pad)) {
         /* 8-way synthesis: the D-pad and the left stick merge into one logical
          * direction set; J2ME only has four direction keys, so a diagonal
@@ -1646,6 +1680,7 @@ static void app_start_program(App *app, int index)
     const Program *program = &app->programs.items[index];
     app->starting_program = true;
     snprintf(app->starting_name, sizeof(app->starting_name), "%s", program->name);
+    snprintf(app->starting_rel, sizeof(app->starting_rel), "%s", program->rel_path);
     app->dirty = true;
     render_scene(app);
 
@@ -1659,25 +1694,17 @@ static void app_start_program(App *app, int index)
         app_set_toast(app, message, 6500);
         return;
     }
-    bool ok = app_wait_host_status(app, 40000);
-    if (!ok) {
-        char message[720];
-        snprintf(message, sizeof(message), tr(app->english, "无法启动 %s：%s", "Could not start %s: %s"),
-                 program->name, app->host_error[0] ? app->host_error : tr(app->english, "MIDlet 未能启动", "the MIDlet did not start"));
-        host_clear_all(app);
-        app->starting_program = false;
-        app_set_toast(app, message, 7500);
-        return;
-    }
-    app->starting_program = false;
-    snprintf(app->settings.last_jar, sizeof(app->settings.last_jar), "%s", program->rel_path);
-    settings_save(&app->settings, app->settings_path);
-    logic_set_running(&app->logic);
+    /* The emulator is a separate process: never wait for it on this UI
+     * thread.  Arm the non-blocking start watchdog and let the main loop
+     * finish the start when the session files appear.  The logic already sees
+     * the game as running, so SELECT opens the program menu during startup. */
+    app->host_wait_start = true;
+    app->host_wait_deadline = SDL_GetTicks64() + 40000;
     app->pending_load_index = -1;
-    app_take_frame(app);
+    logic_set_running(&app->logic);
     app->dirty = true;
-    render_scene(app);
 }
+
 
 /* Deterministic Store capture scenes. */
 static void capture_tap(AppLogic *logic, int pad)
@@ -1731,8 +1758,6 @@ static void prepare_capture_scenario(App *app)
         if (app->programs.count > 0) {
             app->logic.program_focus = 0;
             app_start_program(app, 0);
-            app->logic.overlay = OVERLAY_CONFIRM_HOME;
-            host_clear_all(app);
         }
     } else if (strcmp(scenario, "programmenu") == 0) {
         app->logic.overlay = OVERLAY_PROGRAM_MENU;
@@ -1744,6 +1769,15 @@ static void prepare_capture_scenario(App *app)
         app->logic.overlay = OVERLAY_CONFIRM_DELETE_PROGRAM;
     } else if (strcmp(scenario, "exitconfirm") == 0) {
         app->logic.overlay = OVERLAY_CONFIRM_EXIT_APP;
+    } else if (strcmp(scenario, "loadingmenu") == 0) {
+        /* Regression capture: SELECT opens the program menu while the JVM host
+         * is still starting (starting_program is true and the loading panel is shown). */
+        if (app->programs.count > 0) {
+            app->logic.program_focus = 0;
+            app_start_program(app, 0);
+            app_handle_pad(app, PAD_SELECT, true);
+            app_handle_pad(app, PAD_SELECT, false);
+        }
     } else if (strcmp(scenario, "game") == 0) {
         if (app->programs.count > 0) {
             app->logic.program_focus = 0;
@@ -1884,6 +1918,7 @@ static void app_tick_maintenance(App *app)
         app_start_program(app, index);
         return;
     }
+    app_poll_start_wait(app);
     if (app->host_started) {
         if (!host_running()) {
             if (app->host_status_ready && app->host_status_ok) {
@@ -2124,6 +2159,17 @@ int main(int argc, char *argv[])
         if (!app.capture_dir[0]) snprintf(app.capture_dir, sizeof(app.capture_dir), "capture");
         ensure_dir(app.capture_dir);
         prepare_capture_scenario(&app);
+        if (app.host_wait_start && strcmp(app.scenario, "loadingmenu") != 0) {
+            Uint64 deadline = SDL_GetTicks64() + 40000;
+            while (app.host_wait_start && SDL_GetTicks64() < deadline) {
+                app_poll_start_wait(&app);
+                easy_sleep_ms(4);
+            }
+        }
+        if (strcmp(app.scenario, "home") == 0) {
+            app.logic.overlay = OVERLAY_CONFIRM_HOME;
+            host_clear_all(&app);
+        }
         if (strcmp(app.scenario, "game") == 0) capture_game_script(&app, capture_keys);
         app.dirty = true;
         render_scene(&app);

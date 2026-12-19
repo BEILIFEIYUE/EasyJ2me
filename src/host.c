@@ -457,7 +457,7 @@ bool host_start(const HostPaths *paths, HostStatus *status)
 
     /* Input is appended once the host has created input.bin. */
     char path[1200];
-    for (int i = 0; i < 100 && g_host.input_fd < 0; ++i) {
+    for (int i = 0; i < 20 && g_host.input_fd < 0; ++i) {
         if (host_open_input()) break;
         easy_sleep_ms(4);
     }

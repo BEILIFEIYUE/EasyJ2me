@@ -1637,8 +1637,10 @@ void ui_draw_scene(J2meUi *ui, const UiScene *scene)
     } else {
         render_library(ui, scene);
     }
-    if ((scene->logic && scene->logic->overlay != OVERLAY_NONE) || scene->about_overlay) ui_draw_overlay(ui, scene);
+    /* The loading panel goes UNDER the overlays: SELECT opens the program
+     * menu while the JVM is still starting, and the menu must be on top. */
     if (scene->starting_program) ui_draw_loading(ui, scene);
+    if ((scene->logic && scene->logic->overlay != OVERLAY_NONE) || scene->about_overlay) ui_draw_overlay(ui, scene);
     render_toast(ui, scene);
 }
 

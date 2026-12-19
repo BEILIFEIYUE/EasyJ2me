@@ -79,6 +79,14 @@ once (`migrate_legacy_jars_once`, marker `<save_dir>/.migrated-tf1`; the old fol
   200 ms and at start).
 - `audio.pcm` — signed 16-bit LE stereo PCM at 22 050 Hz; SDL's audio callback reads it and applies
   the user volume.
+- **Non-blocking start (v1.4.0):** `app_start_program()` only forks the host and arms
+  `host_wait_start` + 40 s deadline; it never waits on the UI thread.  `app_poll_start_wait()` runs
+  from `app_tick_maintenance()` and finalises the start when `host_session_files_ready()` or shows
+  the failure toast.  The logic is switched to APP_SCREEN_RUNNING immediately, `starting_program`
+  keeps the loading panel visible (drawn UNDER overlays in ui_draw_scene), and `app_handle_pad()`
+  swallows game buttons while starting except SELECT, which opens the program menu over the
+  loading screen (`--scenario loadingmenu` capture proves it).  Capture code waits for the async
+  start itself.
 - **Readiness:** the native side treats `frame.raw` + `input.bin` existing as "host started" and
   draws immediately.  While running, it polls host.log every 400 ms for `{"ok":false,"error":...}`
   (a MIDlet crash leaves the Java process alive) and turns it into a `"<game> 运行出错：..."` toast.
