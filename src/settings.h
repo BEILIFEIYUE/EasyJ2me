@@ -145,7 +145,7 @@ typedef struct Settings {
     int sort_mode;
     int frame_rate;
     int phone;
-    int key_compat;          /* 0 = standard J2ME KEY_NUM codes, 1 = Nokia -1..-5 codes */
+    int key_compat;          /* 0 = standard KEY_NUM, 1 = Nokia -1..-5, 2 = send both sets */
     int volume;              /* 0..100 */
     int mapping[MAP_SOURCE_COUNT];
     /* Empty means "use the default JAR directory" (/media/tf1/EasyJ2me on Gizlet OS). */
@@ -189,6 +189,10 @@ void settings_set_mapping(Settings *settings, int source, int target);
  * settings->key_compat directions/OK use the Nokia codes -1..-5 (some old
  * Chinese games compare those directly) instead of KEY_NUM2/4/6/8/5. */
 int settings_target_keycode(const Settings *settings, int target);
+
+/* In key_compat==2 ("both") mode: the second key code to send for a standard
+ * primary code (50->-1, 56->-2, 52->-3, 54->-4, 53->-5); 0 when not applicable. */
+int settings_alt_keycode(const Settings *settings, int primary);
 /* Frames per second cap for the host; 0 means "follow the MIDlet". */
 int settings_frame_cap(int value);
 

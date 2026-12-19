@@ -89,6 +89,15 @@ static void test_settings_defaults_and_roundtrip(void)
           "key_compat uses the Nokia -1..-5 codes old games compare directly");
     CHECK(settings_target_keycode(&s, J2ME_TARGET_SOFTLEFT) == -6 && settings_target_keycode(&s, J2ME_TARGET_KEY_5) == '5',
           "softkeys and digits are unchanged in key_compat");
+    CHECK(settings_alt_keycode(&s, 50) == 0, "key_compat=1 sends no alternate code");
+    s.key_compat = 2;
+    CHECK(settings_target_keycode(&s, J2ME_TARGET_UP) == 50 && settings_target_keycode(&s, J2ME_TARGET_OK) == 53,
+          "both mode sends the standard code as primary");
+    CHECK(settings_alt_keycode(&s, 50) == -1 && settings_alt_keycode(&s, 56) == -2 &&
+          settings_alt_keycode(&s, 52) == -3 && settings_alt_keycode(&s, 54) == -4 &&
+          settings_alt_keycode(&s, 53) == -5, "both mode also sends the matching Nokia code");
+    CHECK(settings_alt_keycode(&s, 49) == 0 && settings_alt_keycode(&s, -6) == 0,
+          "both mode adds no alternate for digits / softkeys");
     s.key_compat = 0;
 }
 

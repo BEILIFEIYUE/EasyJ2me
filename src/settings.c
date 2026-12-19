@@ -128,7 +128,7 @@ bool settings_load(Settings *settings, const char *path)
         else if (strcmp(key, "sort") == 0 && settings_valid_sort_mode(number)) settings->sort_mode = number;
         else if (strcmp(key, "frame_rate") == 0 && settings_valid_frame_rate(number)) settings->frame_rate = number;
         else if (strcmp(key, "phone") == 0 && settings_valid_phone(number)) settings->phone = number;
-    else if (strcmp(key, "key_compat") == 0 && (number == 0 || number == 1)) settings->key_compat = number;
+    else if (strcmp(key, "key_compat") == 0 && number >= 0 && number <= 2) settings->key_compat = number;
         else if (strcmp(key, "volume") == 0) {
             if (number < 0) number = 0;
             if (number > 100) number = 100;
@@ -308,7 +308,7 @@ void settings_set_mapping(Settings *settings, int source, int target)
  * against those values, while getGameAction() knows both sets. */
 int settings_target_keycode(const Settings *settings, int target)
 {
-    int nokia = settings && settings->key_compat;
+    int nokia = settings && settings->key_compat == 1;
     switch (target) {
         case J2ME_TARGET_SOFTLEFT: return -6;
         case J2ME_TARGET_SOFTRIGHT: return -7;
@@ -329,6 +329,19 @@ int settings_target_keycode(const Settings *settings, int target)
         case J2ME_TARGET_KEY_9: return '9';
         case J2ME_TARGET_STAR: return 42;
         case J2ME_TARGET_POUND: return 35;
+        default: return 0;
+    }
+}
+
+int settings_alt_keycode(const Settings *settings, int primary)
+{
+    if (!settings || settings->key_compat != 2) return 0;
+    switch (primary) {
+        case 50: return -1;
+        case 56: return -2;
+        case 52: return -3;
+        case 54: return -4;
+        case 53: return -5;
         default: return 0;
     }
 }

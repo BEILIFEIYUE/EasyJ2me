@@ -1103,12 +1103,14 @@ static void render_overlay_phone(J2meUi *ui, const UiScene *scene)
         static const char *subs_zh[] = { "决定游戏收到的按键代码（按机型选择）",
                                          "WAV、MIDI 与提示音的总音量",
                                          "限制画面的刷新速度",
-                                         "老游戏只认 Nokia 的 -1～-5 键码时选它" };
+                                         "老游戏只认 Nokia 的 -1～-5 键码时选它；两者都发=标准码和 Nokia 码一起发" };
         char value[64];
         if (i == 0) snprintf(value, sizeof(value), "%s", settings_phone_label(settings->phone, en));
         else if (i == 1) snprintf(value, sizeof(value), "%d%%", settings->volume);
         else if (i == 2) snprintf(value, sizeof(value), "%s", settings_frame_rate_label(settings->frame_rate, en));
-        else snprintf(value, sizeof(value), "%s", settings->key_compat ? "Nokia -1..-5" : (en ? "KEY_NUM" : "标准 KEY_NUM"));
+        else if (settings->key_compat == 1) snprintf(value, sizeof(value), "%s", "Nokia -1..-5");
+        else if (settings->key_compat == 2) snprintf(value, sizeof(value), "%s", en ? "Both" : "两者都发");
+        else snprintf(value, sizeof(value), "%s", en ? "KEY_NUM" : "标准 KEY_NUM");
         float vw = ui_text_width(ui, FONT_BODY, value);
         float group_x = rx + rw - 16.0f - (vw + 46.0f);
         ui_text_bold(ui, rx + 16.0f, ry + 4.0f, FONT_BODY, PAL.text, en ? labels_en[i] : labels_zh[i]);

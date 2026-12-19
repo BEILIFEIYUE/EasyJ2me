@@ -431,7 +431,7 @@ static void handle_phone(AppLogic *logic, int pad, LogicEffects *effects)
         } else if (logic->phone_focus == 2) {
             s->frame_rate = wrap_index(s->frame_rate + direction, FRAME_RATE_CHOICE_COUNT);
         } else {
-            s->key_compat = s->key_compat ? 0 : 1;
+            s->key_compat = wrap_index(s->key_compat + 1, 3);
         }
         add_effect(effects, LOGIC_EFFECT_SAVE_SETTINGS, 0, 0);
         add_effect(effects, LOGIC_EFFECT_APPLY_DEVICE, 0, 0);

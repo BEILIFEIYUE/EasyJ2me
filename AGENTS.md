@@ -247,3 +247,12 @@ first release; do not promote to stable without the player's approval.  Never co
   directions/OK (softkeys -6/-7, digits, * # unchanged).  settings_target_keycode(const Settings*, target) now
   takes settings; logic.c target_key() gets the same pointer.  UI: 4th row "按键兼容" in 机型与声音 (phone
   overlay, row_h 68/gap4 for 4 rows) toggles it (handle_phone now wraps over 4 fields).
+
+- v1.5.16: key_compat now has 3 values: 0 standard KEY_NUM, 1 Nokia -1..-5, 2 "both" = send standard code then
+  the matching Nokia code (50->-1, 56->-2, 52->-3, 54->-4, 53->-5) on press and both releases.
+  settings_alt_keycode(settings, primary) returns the secondary code only when key_compat==2.
+  main.c sends the alt right after host_send_key in app_send_source, app_send_dir_key and the
+  LOGIC_EFFECT_J2ME_EVENT handler.  Caveat: getGameAction() accepts both sets, so games using it get two
+  events per press (double step) in "both" mode; games that compare keyCode directly (e.g. 萌之少女) only
+  match one.  handle_phone cycles key_compat over 3; phone overlay value shows 标准 KEY_NUM / Nokia -1..-5 /
+  两者都发.  Scan: 新西游记/CS斩首行动/飞镖/1943 use getGameAction; 剑齿虎/涂鸦/萌之少女 do not.
