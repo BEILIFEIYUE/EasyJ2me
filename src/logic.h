@@ -27,6 +27,16 @@ typedef enum OverlayKind {
     OVERLAY_GAME_CONFIG
 } OverlayKind;
 
+/* v0.1.7: library tabs (L2/R2 switch). */
+typedef enum LibraryTab {
+    LIBRARY_TAB_ALL = 0,
+    LIBRARY_TAB_FAVORITES = 1,
+    LIBRARY_TAB_HISTORY = 2,
+    LIBRARY_TAB_COUNT = 3
+} LibraryTab;
+
+#define LOGIC_LIBRARY_PAGE_ROWS 5
+
 typedef enum LogicEffectKind {
     LOGIC_EFFECT_LOAD_PROGRAM = 1,
     LOGIC_EFFECT_EXIT_GAME,
@@ -39,7 +49,8 @@ typedef enum LogicEffectKind {
     LOGIC_EFFECT_SET_FAVORITE,       /* value: 1 add, 0 remove */
     LOGIC_EFFECT_SET_PROGRAM_SORT,   /* value: ProgramSortMode */
     LOGIC_EFFECT_DELETE_PROGRAM,     /* value: program index */
-    LOGIC_EFFECT_APPLY_DEVICE       /* phone layout / volume changed */
+    LOGIC_EFFECT_APPLY_DEVICE       /* phone layout / volume changed */,
+    LOGIC_EFFECT_LIBRARY_TAB        /* value: LibraryTab selected with L2/R2 */
 } LogicEffectKind;
 
 typedef struct LogicEffect {
@@ -54,8 +65,10 @@ typedef struct LogicEffects {
 } LogicEffects;
 
 /* Root program menu rows, in screen order. */
-#define LOGIC_ROOT_ITEMS 6
-enum { ROOT_DISPLAY = 0, ROOT_MAPPING = 1, ROOT_PHONE = 2, ROOT_DIRECTORY = 3, ROOT_ABOUT = 4, ROOT_EXIT = 5 };
+/* v0.1.7: the J2ME directory picker row is gone - every start scans all
+ * three fixed folders, so this menu has five rows. */
+#define LOGIC_ROOT_ITEMS 5
+enum { ROOT_DISPLAY = 0, ROOT_MAPPING = 1, ROOT_PHONE = 2, ROOT_ABOUT = 3, ROOT_EXIT = 4 };
 
 /* A pure state machine.  SDL input, rendering, the JAR scanner and the Java
  * host are all outside this file, so every menu rule can be unit-tested. */
@@ -78,7 +91,8 @@ typedef struct AppLogic {
     Settings *settings;
     int screen;                 /* AppScreen */
     int overlay;                /* OverlayKind */
-    int root_focus;             /* 0 display, 1 mapping, 2 phone, 3 directory, 4 about, 5 exit */
+    int root_focus;             /* 0 display, 1 mapping, 2 phone, 3 about, 4 exit */
+    int library_tab;            /* v0.1.7: LibraryTab (all / favourites / history) */
     int display_focus;          /* 0 position, 1 mode, 2 orientation, 3 frame rate */
     int mapping_focus;          /* source index */
     int picker_focus;           /* target choice, including J2ME_TARGET_NONE */

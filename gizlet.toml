@@ -1,13 +1,13 @@
 id = "dev.easyj2me"
 name = "EasyJ2me"
-version = "0.1.6"
+version = "0.1.7"
 hosted = "gizlet.io/beilifeiyue/ej2me"
 kind = "app"
 category = "game"
 subcategories = ["emulator"]
 platform = "native"
-description = "A gamepad-first J2ME (MIDP 2.0) game player for Gizlet OS handhelds: a library of your .jar games, display scaling, button mapping and phone key-code layouts."
-descriptions = { zh-CN = "面向 Gizlet OS 掌机的手柄优先 J2ME（MIDP 2.0）游戏播放器：游戏库、显示缩放、按键映射与手机键位布局。" }
+description = "A J2ME (MIDP 2.0) game player for Gizlet OS handhelds. Put .jar games in /home/EasyJ2me, /media/tf1/EasyJ2me or /media/tf2/EasyJ2me; the library lists all of them and installs a game when you start it."
+descriptions = { zh-CN = "Gizlet OS 掌机上的 J2ME（MIDP 2.0）游戏播放器。将 .jar 游戏放入 /home/EasyJ2me、/media/tf1/EasyJ2me 或 /media/tf2/EasyJ2me，即可在游戏库中选择运行。" }
 color = "#525AA0"
 license = "GPL-3.0-only"
 runtime = 1
@@ -52,13 +52,13 @@ actions = { zh-CN = "游戏库：刷新列表；游戏中默认发送数字 0" }
 
 [[controls]]
 button = "l"
-action = "Game: * (L1) and key 1 (L2)"
-actions = { zh-CN = "游戏中默认 L1 发送 *，L2 发送 1" }
+action = "Library: L1/L2 previous page/tab; game: * / 1"
+actions = { zh-CN = "游戏库：L1 上一页，L2 上一标签页；游戏中默认 L1 发送 *，L2 发送 1" }
 
 [[controls]]
 button = "r"
-action = "Game: # (R1) and key 3 (R2); left stick sends 2/4/6/8"
-actions = { zh-CN = "游戏中默认 R1 发送 #，R2 发送 3；左摇杆发送 2/4/6/8" }
+action = "Library: R1/R2 next page/tab; game: # / 3, stick 2/4/6/8"
+actions = { zh-CN = "游戏库：R1 下一页，R2 下一标签页；游戏中默认 R1 发送 #，R2 发送 3；左摇杆发送 2/4/6/8" }
 
 [[controls]]
 button = "select"

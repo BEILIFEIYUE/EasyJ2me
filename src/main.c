@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "0.1.6"
+#define EASYJ2ME_VERSION "0.1.7"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -80,7 +80,12 @@ typedef struct App {
     AppLogic logic;
     ProgramList programs;
     char favorites[FAVORITES_MAX];
+    char history[8192];            /* v0.1.7: most recent first, absolute rel_path keys */
     DirectoryBrowser directory;
+    int library_first;             /* v0.1.7: sticky scroll offset of the library list */
+    int lib_repeat_pad;            /* v0.1.7: library direction auto-repeat state */
+    Uint64 lib_repeat_start_ms;
+    Uint64 lib_repeat_next_ms;
 
     char app_dir[MAX_PATH_LEN];
     char save_dir[MAX_PATH_LEN];
@@ -152,6 +157,7 @@ typedef struct App {
 /* per-game profile helpers, defined further below */
 static const Settings *app_cur_settings(const App *app);
 static void app_end_active_profile(App *app);
+static void profile_save(App *app);
 
 static App *g_app = NULL;
 
@@ -345,6 +351,84 @@ static void app_toggle_favorite(App *app, bool add)
     app_set_toast(app, message, 2200);
 }
 
+/* v0.1.7: recent-play history (the "历史" library tab).  One absolute JAR key per
+ * line, most recent first. */
+static void app_history_path(const App *app, char *out, size_t out_size)
+{
+    join_path(out, out_size, app->save_dir, "history.txt");
+}
+
+static void app_load_history(App *app)
+{
+    app->history[0] = '\0';
+    char path[MAX_PATH_LEN];
+    app_history_path(app, path, sizeof(path));
+    FILE *file = fopen(path, "rb");
+    if (!file) return;
+    size_t got = fread(app->history, 1, sizeof(app->history) - 1, file);
+    app->history[got] = '\0';
+    fclose(file);
+}
+
+static void app_write_history(const App *app)
+{
+    char path[MAX_PATH_LEN];
+    app_history_path(app, path, sizeof(path));
+    FILE *file = fopen(path, "wb");
+    if (!file) return;
+    fwrite(app->history, 1, strlen(app->history), file);
+    fclose(file);
+}
+
+static void history_remove(App *app, const char *key)
+{
+    char next[8192];
+    next[0] = '\0';
+    size_t used = 0, target = strlen(key);
+    const char *p = app->history;
+    while (*p) {
+        const char *newline = strchr(p, '\n');
+        size_t length = newline ? (size_t)(newline - p) : strlen(p);
+        if (!(length == target && strncmp(p, key, length) == 0)) {
+            if (used + length + 2 < sizeof(next)) {
+                memcpy(next + used, p, length);
+                used += length;
+                next[used++] = '\n';
+                next[used] = '\0';
+            }
+        }
+        if (!newline) break;
+        p = newline + 1;
+    }
+    snprintf(app->history, sizeof(app->history), "%s", next);
+    app_write_history(app);
+}
+
+static void app_history_add(App *app, const char *key)
+{
+    if (!key || !*key) return;
+    char next[8192];
+    int used = snprintf(next, sizeof(next), "%s\n", key);
+    if (used <= 0 || (size_t)used >= sizeof(next)) return;
+    size_t target = strlen(key);
+    const char *p = app->history;
+    while (*p) {
+        const char *newline = strchr(p, '\n');
+        size_t length = newline ? (size_t)(newline - p) : strlen(p);
+        if (!(length == target && strncmp(p, key, length) == 0) &&
+            (size_t)used + length + 2 < sizeof(next)) {
+            memcpy(next + used, p, length);
+            used += (int)length;
+            next[used++] = '\n';
+            next[used] = '\0';
+        }
+        if (!newline) break;
+        p = newline + 1;
+    }
+    snprintf(app->history, sizeof(app->history), "%s", next);
+    app_write_history(app);
+}
+
 /* v0.1.2: every program gets its own writable data folder, named after the JAR
  * file (without the .jar suffix), inside the app's own data area:
  *   <save_dir>/j2me-data/<jar name>/
@@ -379,6 +463,7 @@ static void app_delete_program(App *app, int index)
         return;
     }
     favorites_remove(app, program.rel_path);
+    history_remove(app, program.rel_path);
     {
         char game_data[1024];
         app_game_data_dir(app, program.path, game_data, sizeof(game_data));
@@ -391,10 +476,152 @@ static void app_delete_program(App *app, int index)
 
 static void discover_programs(App *app)
 {
-    const char *root = app->forced_root[0] ? app->forced_root : app->data_root;
-    snprintf(app->jar_root, sizeof(app->jar_root), "%s", root);
-    programs_scan(root, &app->programs);
+    /* v0.1.7: every start merges the JARs of the three player folders and of the
+     * app's own installed/data folder (j2me-data).  No directory setting. */
+    memset(&app->programs, 0, sizeof(app->programs));
+    if (app->forced_root[0]) {
+        snprintf(app->jar_root, sizeof(app->jar_root), "%s", app->forced_root);
+        programs_scan_append(app->forced_root, &app->programs);
+    } else if (getenv("GIZLET_APP_DIR")) {
+        static const char *const roots[] = { "/home/EasyJ2me", "/media/tf1/EasyJ2me", "/media/tf2/EasyJ2me" };
+        for (int i = 0; i < 3; ++i) programs_scan_append(roots[i], &app->programs);
+        snprintf(app->jar_root, sizeof(app->jar_root), "%s", roots[0]);
+    } else {
+        char dev_root[MAX_PATH_LEN];
+        join_path(dev_root, sizeof(dev_root), app->save_dir, "j2me");
+        snprintf(app->jar_root, sizeof(app->jar_root), "%s", dev_root);
+        programs_scan_append(dev_root, &app->programs);
+    }
+    {
+        char installed[MAX_PATH_LEN];
+        join_path(installed, sizeof(installed), app->save_dir, "j2me-data");
+        programs_scan_append(installed, &app->programs);
+    }
     programs_sort(&app->programs, app->settings.sort_mode);
+}
+
+/* v0.1.7: favourites, game profiles and last_jar used to store the path relative
+ * to one root ("games/Game.jar").  The merged library uses the absolute path as
+ * the key; translate an old relative key by a path-suffix match. */
+static const Program *app_program_by_legacy_key(App *app, const char *key)
+{
+    if (!key || !*key) return NULL;
+    for (int i = 0; i < app->programs.count; ++i) {
+        if (strcmp(app->programs.items[i].rel_path, key) == 0) return &app->programs.items[i];
+    }
+    size_t lk = strlen(key);
+    for (int i = 0; i < app->programs.count; ++i) {
+        const char *pp = app->programs.items[i].path;
+        size_t lp = strlen(pp);
+        if (lp > lk && (pp[lp - lk - 1] == '/' || pp[lp - lk - 1] == '\\') &&
+            strcmp(pp + lp - lk, key) == 0) return &app->programs.items[i];
+    }
+    return NULL;
+}
+
+static void app_migrate_legacy_keys(App *app)
+{
+    bool fav_changed = false;
+    char fav[16384];
+    size_t fo = 0;
+    const char *p = app->favorites;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        if (len > 0 && len < 1024) {
+            char key[1024];
+            memcpy(key, p, len);
+            key[len] = '\0';
+            const Program *found = app_program_by_legacy_key(app, key);
+            const char *use = found ? found->rel_path : key;
+            size_t un = strlen(use);
+            if (fo + un + 2 < sizeof(fav)) {
+                memcpy(fav + fo, use, un);
+                fo += un;
+                fav[fo++] = '\n';
+                if (strcmp(use, key) != 0) fav_changed = true;
+            }
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+    fav[fo] = '\0';
+    if (fav_changed) {
+        snprintf(app->favorites, sizeof(app->favorites), "%s", fav);
+        app_write_favorites(app);
+    }
+    bool prof_changed = false;
+    for (int i = 0; i < app->profile_count; ++i) {
+        const Program *found = app_program_by_legacy_key(app, app->profiles[i].rel_path);
+        if (found && strcmp(found->rel_path, app->profiles[i].rel_path) != 0) {
+            snprintf(app->profiles[i].rel_path, sizeof(app->profiles[i].rel_path), "%s", found->rel_path);
+            prof_changed = true;
+        }
+    }
+    if (prof_changed) profile_save(app);
+    if (app->settings.last_jar[0]) {
+        const Program *found = app_program_by_legacy_key(app, app->settings.last_jar);
+        if (found && strcmp(found->rel_path, app->settings.last_jar) != 0) {
+            snprintf(app->settings.last_jar, sizeof(app->settings.last_jar), "%s", found->rel_path);
+            settings_save(&app->settings, app->settings_path);
+        }
+    }
+}
+
+/* v0.1.7: the library view of the selected tab.  The merged list stays in sort
+ * order for 全部/收藏; 历史 is ordered by history.txt (most recent first). */
+static void app_filter_programs(App *app)
+{
+    int tab = app->logic.library_tab;
+    if (tab == LIBRARY_TAB_FAVORITES) {
+        int w = 0;
+        for (int i = 0; i < app->programs.count; ++i) {
+            if (program_is_favorite(app->favorites, &app->programs.items[i])) {
+                if (w != i) app->programs.items[w] = app->programs.items[i];
+                ++w;
+            }
+        }
+        app->programs.count = w;
+    } else if (tab == LIBRARY_TAB_HISTORY) {
+        ProgramList *tmp = (ProgramList *)malloc(sizeof(ProgramList));
+        if (!tmp) { app->programs.count = 0; return; }
+        tmp->count = 0;
+        const char *p = app->history;
+        while (*p) {
+            const char *nl = strchr(p, '\n');
+            size_t len = nl ? (size_t)(nl - p) : strlen(p);
+            if (len > 0 && len < 1024) {
+                char key[1024];
+                memcpy(key, p, len);
+                key[len] = '\0';
+                int idx = program_find_relative(&app->programs, key);
+                if (idx >= 0 && tmp->count < EASYJ2ME_MAX_PROGRAMS)
+                    tmp->items[tmp->count++] = app->programs.items[idx];
+            }
+            if (!nl) break;
+            p = nl + 1;
+        }
+        if (tmp->count > 0) memcpy(app->programs.items, tmp->items, (size_t)tmp->count * sizeof(Program));
+        app->programs.count = tmp->count;
+        free(tmp);
+    }
+}
+
+/* v0.1.7: sticky scroll - the window only moves when the focus reaches the top
+ * or bottom row (no more "focus always on the third line"). */
+static void app_sync_library_scroll(App *app)
+{
+    int total = app->programs.count;
+    int visible = EASYJ2ME_LIBRARY_VISIBLE;
+    int focus = app->logic.program_focus;
+    if (total <= 0) { app->library_first = 0; return; }
+    int max_first = total > visible ? total - visible : 0;
+    if (app->library_first < 0) app->library_first = 0;
+    if (app->library_first > max_first) app->library_first = max_first;
+    if (focus < app->library_first) app->library_first = focus;
+    if (focus >= app->library_first + visible) app->library_first = focus - visible + 1;
+    if (app->library_first < 0) app->library_first = 0;
+    if (app->library_first > max_first) app->library_first = max_first;
 }
 
 static int find_last_program(const App *app)
@@ -418,11 +645,13 @@ static void app_refresh_programs(App *app, bool keep_focus)
         snprintf(kept, sizeof(kept), "%s", app->programs.items[app->logic.program_focus].rel_path);
     }
     discover_programs(app);
+    app_filter_programs(app);
     int focus = kept[0] ? program_find_relative(&app->programs, kept) : -1;
     if (focus < 0) focus = find_last_program(app);
     if (focus < 0) focus = 0;
     logic_update_program_count(&app->logic, app->programs.count);
     app->logic.program_focus = focus;
+    app_sync_library_scroll(app);
 }
 
 #ifdef _WIN32
@@ -708,41 +937,13 @@ static void app_initialize_paths(App *app, const char *save_dir_arg)
      * fails there; an existing readable folder is still accepted (games can be
      * read from it) and the writable data (RMS etc.) falls back to the session
      * dir.  If none exists, <save_dir>/j2me is the final fallback. */
+    /* v0.1.7: every start scans all three player folders (and j2me-data).  There
+     * is no selected directory any more; the player manages the folders by hand. */
     bool device = getenv("GIZLET_APP_DIR") != NULL;
     if (device) {
-        static const char *const roots[] = { "/media/tf2/EasyJ2me", "/media/tf1/EasyJ2me", "/home/EasyJ2me" };
-        for (int r = 0; r < 3 && !app->default_data_root[0]; ++r) {
-            char probe[MAX_PATH_LEN];
-            ensure_dir(roots[r]);
-            if (!directory_exists(roots[r])) continue;
-            bool usable = false;
-            join_path(probe, sizeof(probe), roots[r], ".easyj2me-probe");
-            FILE *f = fopen(probe, "wb");
-            if (f) {
-                fclose(f);
-                remove(probe);
-                usable = true;
-            }
-#ifndef _WIN32
-            if (!usable) {
-                /* The folder the player made on the TF card may be readable but
-                 * not writable for the app (owner root / card permissions).  It
-                 * is still the directory they asked for, so accept an existing
-                 * readable folder rather than silently falling back to /home. */
-                DIR *d = opendir(roots[r]);
-                if (d) {
-                    closedir(d);
-                    usable = true;
-                }
-            }
-#endif
-            if (usable) snprintf(app->default_data_root, sizeof(app->default_data_root), "%s", roots[r]);
-        }
-        if (!app->default_data_root[0]) {
-            join_path(app->default_data_root, sizeof(app->default_data_root), app->save_dir, "j2me");
-        } else if (strncmp(app->default_data_root, "/media/", 7) == 0) {
-            migrate_legacy_jars_once(app, app->default_data_root);
-        }
+        static const char *const roots[] = { "/home/EasyJ2me", "/media/tf1/EasyJ2me", "/media/tf2/EasyJ2me" };
+        for (int r = 0; r < 3; ++r) ensure_dir(roots[r]);
+        snprintf(app->default_data_root, sizeof(app->default_data_root), "%s", roots[0]);
     } else {
         join_path(app->default_data_root, sizeof(app->default_data_root), app->save_dir, "j2me");
     }
@@ -855,7 +1056,14 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     snprintf(paths.main_class, sizeof(paths.main_class), "%s", "org.recompile.freej2me.EasyJ2meHost");
     snprintf(paths.java_opts, sizeof(paths.java_opts), "%s", getenv("EASYJ2ME_JAVA_OPTS") ? getenv("EASYJ2ME_JAVA_OPTS") : "");
     snprintf(paths.media_dir, sizeof(paths.media_dir), "%s", media);
-    snprintf(paths.work_dir, sizeof(paths.work_dir), "%s", app->data_root);
+    /* v0.1.7: WORK is the installed game's folder (the jar directory). */
+    snprintf(paths.work_dir, sizeof(paths.work_dir), "%s", jar_path);
+    {
+        char *cut = strrchr(paths.work_dir, '/');
+        char *cutb = strrchr(paths.work_dir, '\\');
+        if (cutb && (!cut || cutb > cut)) cut = cutb;
+        if (cut) *cut = '\0';
+    }
     {
         char game_data[1024];
         app_game_data_dir(app, jar_path, game_data, sizeof(game_data));
@@ -990,23 +1198,6 @@ static void app_copy_host_log(App *app)
     while ((n = fread(buffer, 1, sizeof(buffer), in)) > 0) fwrite(buffer, 1, n, out);
     fclose(in);
     fclose(out);
-    /* v1.5.12: keep a copy in the J2ME (TF card) folder so the player can send
-     * it to us without hunting through the app's save directory. */
-    if (app->data_root[0]) {
-        char copy_to[MAX_PATH_LEN + 32];
-        snprintf(copy_to, sizeof(copy_to), "%s/easyj2me-last.log", app->data_root);
-        FILE *src = fopen(to, "rb");
-        if (src) {
-            FILE *dst = fopen(copy_to, "wb");
-            if (dst) {
-                char b2[4096];
-                size_t n2;
-                while ((n2 = fread(b2, 1, sizeof(b2), src)) > 0) fwrite(b2, 1, n2, dst);
-                fclose(dst);
-            }
-            fclose(src);
-        }
-    }
     /* v0.1.4: also put easyj2me-last.log to a writable, user-visible place on the
      * handheld.  When the J2ME directory is a read-only TF2/USB folder the copy
      * above fails, so write the log to /home/EasyJ2me (or /home) as well. */
@@ -1705,6 +1896,14 @@ static void app_execute_effects(App *app, LogicEffects *effects)
                 break;
             case LOGIC_EFFECT_SET_FAVORITE:
                 app_toggle_favorite(app, effect->value != 0);
+                if (app->logic.library_tab == LIBRARY_TAB_FAVORITES) app_refresh_programs(app, true);
+                break;
+            case LOGIC_EFFECT_LIBRARY_TAB:
+                discover_programs(app);
+                app_filter_programs(app);
+                logic_update_program_count(&app->logic, app->programs.count);
+                app->logic.program_focus = 0;
+                app->library_first = 0;
                 break;
             case LOGIC_EFFECT_SET_PROGRAM_SORT: {
                 char kept[512];
@@ -1756,6 +1955,7 @@ static void app_handle_pad(App *app, int pad, bool pressed)
     logic_handle_button(&app->logic, pad, pressed, &effects);
     app_execute_effects(app, &effects);
     app_profile_sync(app);
+    app_sync_library_scroll(app);
     host_flush_input();
 }
 
@@ -1933,6 +2133,7 @@ static void render_scene(App *app)
     scene.programs = &app->programs;
     scene.directory = &app->directory;
     scene.favorites = app->favorites;
+    scene.library_first = app->library_first;
     scene.data_root = app->data_root;
     scene.default_data_root = app->default_data_root;
     scene.version = EASYJ2ME_VERSION;
@@ -1980,6 +2181,24 @@ static bool save_screenshot(App *app, const char *path)
     return ok;
 }
 
+static bool app_copy_file(const char *from, const char *to)
+{
+    FILE *in = fopen(from, "rb");
+    if (!in) return false;
+    FILE *out = fopen(to, "wb");
+    if (!out) { fclose(in); return false; }
+    char buf[16384];
+    size_t n;
+    bool ok = true;
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) { ok = false; break; }
+    }
+    if (ferror(in)) ok = false;
+    fclose(in);
+    if (fclose(out) != 0) ok = false;
+    return ok;
+}
+
 static void app_start_program(App *app, int index)
 {
     if (index < 0 || index >= app->programs.count) return;
@@ -1991,9 +2210,33 @@ static void app_start_program(App *app, int index)
     render_scene(app);
 
     app_apply_profile_for_start(app, program->rel_path);
+
+    /* v0.1.7: install to the app's own j2me-data folder like a launcher does.
+     * Layout: <save_dir>/j2me-data/<jar name>/<jar name>.jar (+ its rms data).
+     * If that jar already exists (an installed copy matched by file name), it is
+     * launched directly and no installation is repeated. */
+    char install_dir[MAX_PATH_LEN];
+    app_game_data_dir(app, program->path, install_dir, sizeof(install_dir));
+    ensure_dir(install_dir);
+    char install_name[320];
+    snprintf(install_name, sizeof(install_name), "%s.jar", program->name);
+    char installed_path[MAX_PATH_LEN];
+    join_path(installed_path, sizeof(installed_path), install_dir, install_name);
+    if (!file_exists(installed_path)) {
+        if (!app_copy_file(program->path, installed_path)) {
+            app->starting_program = false;
+            app_end_active_profile(app);
+            char message[640];
+            snprintf(message, sizeof(message), tr(app->english, "无法安装 %s：%s", "Could not install %s: %s"),
+                     program->name, tr(app->english, "无法复制到 j2me-data", "could not copy it to j2me-data"));
+            app_set_toast(app, message, 6000);
+            return;
+        }
+    }
+
     char error[512];
     error[0] = '\0';
-    if (!host_launch(app, program->path, error, sizeof(error))) {
+    if (!host_launch(app, installed_path, error, sizeof(error))) {
         app->starting_program = false;
         app_end_active_profile(app);
         char message[640];
@@ -2010,6 +2253,7 @@ static void app_start_program(App *app, int index)
     app->host_wait_deadline = SDL_GetTicks64() + 40000;
     app->pending_load_index = -1;
     logic_set_running(&app->logic);
+    app_history_add(app, program->rel_path);
     app->dirty = true;
 }
 
@@ -2059,7 +2303,7 @@ static void prepare_capture_scenario(App *app)
         for (int i = 0; i < 3; ++i) capture_tap(&app->logic, PAD_DPAD_DOWN);
     } else if (strcmp(scenario, "about") == 0) {
         capture_tap(&app->logic, PAD_SELECT);
-        for (int i = 0; i < 4; ++i) capture_tap(&app->logic, PAD_DPAD_DOWN);
+        for (int i = 0; i < 3; ++i) capture_tap(&app->logic, PAD_DPAD_DOWN);
         capture_tap(&app->logic, PAD_A);
         app->about_overlay = true;
     } else if (strcmp(scenario, "home") == 0) {
@@ -2136,6 +2380,15 @@ static void prepare_capture_scenario(App *app)
             app->logic.program_focus = 0;
             app_start_program(app, 0);
         }
+    } else if (strcmp(scenario, "librarynav") == 0) {
+        for (int i = 0; i < 6; ++i) {
+            app_handle_pad(app, PAD_DPAD_DOWN, true); app_handle_pad(app, PAD_DPAD_DOWN, false);
+        }
+    } else if (strcmp(scenario, "tabfav") == 0) {
+        app_handle_pad(app, PAD_R2, true); app_handle_pad(app, PAD_R2, false);
+    } else if (strcmp(scenario, "tabhis") == 0) {
+        app_handle_pad(app, PAD_R2, true); app_handle_pad(app, PAD_R2, false);
+        app_handle_pad(app, PAD_R2, true); app_handle_pad(app, PAD_R2, false);
     } else if (strcmp(scenario, "library") != 0) {
         SDL_Log("EasyJ2me: unknown capture scenario '%s'; using library", scenario);
     }
@@ -2271,8 +2524,39 @@ static bool parse_size(const char *text, int *width, int *height)
     return true;
 }
 
+/* v0.1.7: held D-pad auto-repeat in the library.  The first repeat comes after
+ * a short hold; the step interval then shrinks from 150 ms to 30 ms over three
+ * seconds and stays at the fastest value. */
+static void app_library_repeat_tick(App *app)
+{
+    if (app->logic.screen != APP_SCREEN_LIBRARY || app->logic.overlay != OVERLAY_NONE) {
+        app->lib_repeat_pad = -1;
+        return;
+    }
+    int pad = -1;
+    if (app->logic.pad_down[PAD_DPAD_DOWN]) pad = PAD_DPAD_DOWN;
+    else if (app->logic.pad_down[PAD_DPAD_UP]) pad = PAD_DPAD_UP;
+    if (pad < 0) { app->lib_repeat_pad = -1; return; }
+    Uint64 now = SDL_GetTicks64();
+    if (app->lib_repeat_pad != pad) {
+        app->lib_repeat_pad = pad;
+        app->lib_repeat_start_ms = now;
+        app->lib_repeat_next_ms = now + 420;
+        return;
+    }
+    if (app->logic.program_count <= 0 || now < app->lib_repeat_next_ms) return;
+    logic_move_program_focus(&app->logic, pad == PAD_DPAD_DOWN ? 1 : -1);
+    Uint64 age = now - app->lib_repeat_start_ms;
+    if (age > 3000) age = 3000;
+    Uint64 interval = 150 - (120 * age) / 3000;
+    app->lib_repeat_next_ms = now + interval;
+    app_sync_library_scroll(app);
+    app->dirty = true;
+}
+
 static void app_tick_maintenance(App *app)
 {
+    app_library_repeat_tick(app);
     if (app->focus_release_deadline_ms != 0 && SDL_GetTicks64() >= app->focus_release_deadline_ms) {
         app->focus_release_deadline_ms = 0;
         app_release_all_sources(app);
@@ -2350,10 +2634,13 @@ static void app_tick_maintenance(App *app)
 
 int main(int argc, char *argv[])
 {
-    App app;
+    /* v0.1.7: the merged library can hold up to 8192 games, so keep App in BSS
+     * instead of on the stack. */
+    static App app;
     memset(&app, 0, sizeof(app));
     g_app = &app;
     app.pending_load_index = -1;
+    app.lib_repeat_pad = -1;
     app.left_sector = -1;
     app.right_sector = -1;
     app.running = true;
@@ -2436,13 +2723,6 @@ int main(int argc, char *argv[])
     app_initialize_paths(&app, save_dir_arg);
     if (!fresh_settings) settings_load(&app.settings, app.settings_path);
     if (!fresh_settings) profile_load(&app);
-    /* The default moved from /home/EasyJ2me to the TF card path.  A settings
-     * file that still pins the old default as its data_dir is treated as "use
-     * the default" so the player's requested directory actually applies. */
-    if (app.default_data_root[0] && strcmp(app.default_data_root, "/home/EasyJ2me") != 0 &&
-        strcmp(app.settings.data_dir, "/home/EasyJ2me") == 0) {
-        app.settings.data_dir[0] = '\0';
-    }
     if (lcd_override_w > 0 && lcd_override_h > 0) {
         for (int i = 0; i < SCREEN_SIZE_CHOICE_COUNT; ++i) {
             if (settings_screen_width(i) == lcd_override_w && settings_screen_height(i) == lcd_override_h) {
@@ -2453,10 +2733,10 @@ int main(int argc, char *argv[])
     }
     app.lcd_width = settings_screen_width(app.settings.screen_size);
     app.lcd_height = settings_screen_height(app.settings.screen_size);
-    app_resolve_data_root(&app, data_dir_arg, force_default_dir);
     app_check_runtime(&app);
     app.frame_cap = settings_frame_cap(app.settings.frame_rate);
     app_load_favorites(&app);
+    app_load_history(&app);
     if (app.forced_root[0]) {
         char resolved[4096];
         if (easy_realpath(resolved, sizeof(resolved), app.forced_root)) snprintf(app.forced_root, sizeof(app.forced_root), "%s", resolved);
@@ -2525,11 +2805,13 @@ int main(int argc, char *argv[])
     }
 
     discover_programs(&app);
+    app_migrate_legacy_keys(&app);
     logic_init(&app.logic, &app.settings, app.programs.count, false);
     {
         int last = find_last_program(&app);
         if (last >= 0) app.logic.program_focus = last;
     }
+    app_sync_library_scroll(&app);
     app.dirty = true;
 
     SDL_GameControllerEventState(SDL_ENABLE);
@@ -2596,7 +2878,7 @@ int main(int argc, char *argv[])
         snprintf(message, sizeof(message), tr(app.english, "未找到内置 Java 运行时：%s", "Bundled Java runtime is missing: %s"), app.runtime_error);
         app_set_toast(&app, message, 12000);
     } else {
-        app_set_toast(&app, tr(app.english, "将 .jar 游戏放入 J2ME 目录后按 A 运行", "Copy .jar games into the J2ME folder, then press A"), 5000);
+        app_set_toast(&app, tr(app.english, "将 .jar 游戏放入 EasyJ2me 文件夹后按 A 运行", "Copy .jar games into an EasyJ2me folder, then press A"), 5000);
     }
 
     const Uint64 startup_present_until = SDL_GetTicks64() + 1200;

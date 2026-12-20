@@ -357,3 +357,22 @@ first release; do not promote to stable without the player's approval.  Never co
 - v0.1.4: v0.1.3 still failed CS狙击手 on device (InvocationTargetException -> NullPointerException) and no log arrived (data_root on TF2 is read-only so easyj2me-last.log copy failed). RecordStore now keeps a static lastError string (path/open/read exceptions) that MIDletLoader.describeFailure appends to the toast in square brackets; app_copy_host_log now also writes the log to /home/EasyJ2me/easyj2me-last.log (or /home) on device (GIZLET_APP_DIR set), regardless of data_root.
 - v0.1.5: device log for CS狙击手: 'Problem Opening Record Store ... /run/gizlet/profile/apps/dev.easyj2me/j2me-data/CS狙击手/./rms/CS Sniper/save' java.io.IOException: No such file or directory at File.createNewFile, after Files.createDirectories(rmsPath) had returned without throwing. (Same symptom as v1.5.13.) Fix: RecordStore now creates the RMS dir tree with java.io.File.mkdirs() and checks isDirectory(), only falling back to Files.createDirectories if still missing (both javax copies patched). EasyJ2meHost pre-creates dataBase/rms/<loader.suitename> with File.mkdirs() and logs 'easyj2me: rms suite dir missing: ...' if it still is not a directory. RecordStore logs 'easyj2me: RMS mkdirs failed: ...' when that happens.
 - v0.1.6: after v0.1.5 the CS狙击手 log showed 'Problem Reading Record Store ... java.nio.file.NoSuchFileException: .../CS狙击手/./rms/CS Sniper/save' from Files.readAllBytes right after createNewFile+save() succeeded (File.mkdirs/createNewFile now worked). Root cause appears to be the './' segment in the FreeJ2ME RMS path on the handheld JDK. RecordStore now builds rmsPath = dataPath + 'rms' + sep + suite (no './') via rmsBase()/rmsPathFor() (also used by deleteRecordStore and listRecordStores), and reads the record file with java.io.FileInputStream instead of Files.readAllBytes. Verified in preview: CS狙击手 still reaches its 'Do you want to open music?' screen.
+
+- v0.1.7: (1) path/library rework: every start merges /home/EasyJ2me, /media/tf1/EasyJ2me, /media/tf2/EasyJ2me
+  and <save_dir>/j2me-data (programs_scan_append, add_program dedupes by file name). The 程序安装位置 menu row
+  and its picker are gone (LOGIC_ROOT_ITEMS=5, ROOT_ABOUT=3, ROOT_EXIT=4; settings.data_dir/data_root no longer
+  used). rel_path is now the absolute path (favourites/profiles/last_jar key); app_migrate_legacy_keys() maps
+  old relative keys by path suffix. Starting a game installs <save_dir>/j2me-data/<stem>/<stem>.jar from the
+  source jar (app_copy_file) and launches the installed copy; if the installed name exists it is launched
+  directly. WORK for the Java host is the jar's directory. Deleting removes the source jar and the whole
+  j2me-data/<stem> folder. EASYJ2ME_MAX_PROGRAMS 8192 and main()'s App is static (BSS) to fit the stack.
+  history.txt (absolute keys, most recent first) backs the 历史 tab; added in app_start_program after success.
+  (2) library UI: tabs 全部/收藏/历史 switched with L2/R2 (LOGIC_EFFECT_LIBRARY_TAB, logic.library_tab); header
+  subtitle removed; row sequence numbers (001..) and a right scrollbar; new row height 58 / visible 5
+  (EASYJ2ME_LIBRARY_VISIBLE==LOGIC_LIBRARY_PAGE_ROWS==5); L1/R1 page; sticky scroll app.library_first +
+  app_sync_library_scroll (scene.library_first); held D-pad auto-repeat in app_library_repeat_tick (first
+  repeat 420 ms, interval 150 -> 30 ms over 3 s, then stays fastest); one-line footer hints auto-shrunk
+  (fonts may go below 24 px now: the FONT_CAPTION floors in ui_text/ui_text_width/draw_hints/draw_keycap are 14).
+  (3) public texts rewritten: gizlet.toml description(s), store/about.*.md, README intro, UI About lines -
+  basic feature list and the three game folders only. Capture scenarios tabfav/tabhis/librarynav added;
+  'about' scenario now goes 3 rows down. v0.1.7 = 152 unit checks.

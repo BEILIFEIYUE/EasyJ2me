@@ -373,25 +373,14 @@ static void test_library_navigation_and_prompts(void)
     logic_handle_button(&logic, PAD_B, true, &fx);
     logic_handle_button(&logic, PAD_B, false, &fx);
 
-    /* Root row 3: J2ME directory (available from the library). */
-    logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
-    logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
-    logic_handle_button(&logic, PAD_A, true, &fx);
-    CHECK(logic.overlay == OVERLAY_DIRECTORY_PICKER && fx.count == 1 && fx.items[0].kind == LOGIC_EFFECT_DIRECTORY_OPEN,
-          "library allows choosing the J2ME directory");
-    logic_handle_button(&logic, PAD_A, false, &fx);
-    logic_handle_button(&logic, PAD_B, true, &fx);
-    CHECK(logic.overlay == OVERLAY_ROOT_MENU, "B closes the directory picker");
-    logic_handle_button(&logic, PAD_B, false, &fx);
-
-    /* Root row 4: About. */
+    /* Root row 3: About (v0.1.7: the directory row was removed). */
     logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
     logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
     logic_handle_button(&logic, PAD_A, true, &fx);
     CHECK(fx.count == 1 && fx.items[0].value == 0xAB0, "About row asks the app to show the info page");
     logic_handle_button(&logic, PAD_A, false, &fx);
 
-    /* Root row 5: exit asks first. */
+    /* Root row 4: exit asks first. */
     logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
     logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
     logic_handle_button(&logic, PAD_A, true, &fx);
@@ -489,12 +478,14 @@ static void test_gameplay_keys_and_return_home(void)
     CHECK(logic.overlay == OVERLAY_NONE, "prompt closes after agreeing");
     logic_handle_button(&logic, PAD_A, false, &fx);
 
-    /* Changing the directory is not offered while a game is running. */
+    /* v0.1.7: the directory picker row was removed - the root menu has five rows. */
+    CHECK(LOGIC_ROOT_ITEMS == 5, "root menu has five rows");
     logic.overlay = OVERLAY_ROOT_MENU;
-    logic.root_focus = ROOT_DIRECTORY;
+    logic.root_focus = ROOT_ABOUT;
     logic_handle_button(&logic, PAD_A, true, &fx);
-    CHECK(logic.overlay == OVERLAY_ROOT_MENU, "J2ME directory row stays closed during gameplay");
+    CHECK(fx.count == 1 && fx.items[0].value == 0xAB0, "About row still works over a running game");
     logic_handle_button(&logic, PAD_A, false, &fx);
+    logic.overlay = OVERLAY_NONE;
 }
 
 static void test_ab_normalization_and_swap(void)
@@ -529,6 +520,29 @@ static void test_visible_window_helpers(void)
     logic_update_program_count(&logic, 5);
     logic_move_program_focus(&logic, -1);
     CHECK(logic.program_focus == 4, "program focus wraps around");
+
+    /* v0.1.7: library tabs via L2/R2 and paging via L1/R1. */
+    logic_init(&logic, &s, 12, false);
+    LogicEffects fx;
+    logic_handle_button(&logic, PAD_R2, true, &fx);
+    CHECK(logic.library_tab == LIBRARY_TAB_FAVORITES && fx.count == 1 && fx.items[0].kind == LOGIC_EFFECT_LIBRARY_TAB,
+          "R2 switches to the next library tab");
+    logic_handle_button(&logic, PAD_R2, false, &fx);
+    logic_handle_button(&logic, PAD_R2, true, &fx);
+    CHECK(logic.library_tab == LIBRARY_TAB_HISTORY, "R2 again selects history");
+    logic_handle_button(&logic, PAD_R2, false, &fx);
+    logic_handle_button(&logic, PAD_L2, true, &fx);
+    CHECK(logic.library_tab == LIBRARY_TAB_FAVORITES, "L2 goes back to the previous tab");
+    logic_handle_button(&logic, PAD_L2, false, &fx);
+    logic_handle_button(&logic, PAD_L2, true, &fx);
+    logic_handle_button(&logic, PAD_L2, false, &fx);
+    CHECK(logic.library_tab == LIBRARY_TAB_ALL, "L2 wraps around to all games");
+    logic_handle_button(&logic, PAD_R1, true, &fx);
+    CHECK(logic.program_focus == LOGIC_LIBRARY_PAGE_ROWS, "R1 pages down by one screen");
+    logic_handle_button(&logic, PAD_R1, false, &fx);
+    logic_handle_button(&logic, PAD_L1, true, &fx);
+    CHECK(logic.program_focus == 0, "L1 pages back up");
+    logic_handle_button(&logic, PAD_L1, false, &fx);
 }
 
 int main(void)

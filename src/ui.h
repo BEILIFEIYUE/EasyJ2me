@@ -7,8 +7,10 @@
 #include "settings.h"
 #include "logic.h"
 
-#define EASYJ2ME_MAX_PROGRAMS 128
+#define EASYJ2ME_MAX_PROGRAMS 8192
 #define EASYJ2ME_MAX_PATH 1024
+/* v0.1.7: visible library rows (5) - also the L1/R1 page size. */
+#define EASYJ2ME_LIBRARY_VISIBLE 5
 
 typedef struct Program {
     char path[EASYJ2ME_MAX_PATH];
@@ -73,6 +75,7 @@ typedef struct UiScene {
     const ProgramList *programs;
     const DirectoryBrowser *directory;
     const char *favorites;        /* newline separated relative paths */
+    int library_first;            /* v0.1.7: first visible library row (sticky scroll) */
     const char *data_root;
     const char *default_data_root;
     const char *version;
@@ -100,6 +103,7 @@ typedef struct UiScene {
 
 /* Program list helpers (pure, unit-tested). */
 void programs_scan(const char *root, ProgramList *list);
+void programs_scan_append(const char *root, ProgramList *list);   /* v0.1.7: scan a second root, skip same file names */
 void programs_sort(ProgramList *list, int mode);
 bool program_is_favorite(const char *favorites, const Program *program);
 int program_find_relative(const ProgramList *list, const char *relative);

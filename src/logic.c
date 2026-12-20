@@ -339,15 +339,6 @@ static void handle_root(AppLogic *logic, int pad, LogicEffects *effects)
                 logic->phone_focus = 0;
                 logic->overlay = OVERLAY_PHONE_SETTINGS;
                 break;
-            case ROOT_DIRECTORY:
-                /* The directory changes the library, so it is only offered
-                 * while no MIDlet is running. */
-                if (logic->screen == APP_SCREEN_LIBRARY) {
-                    logic->dir_focus = 0;
-                    logic->overlay = OVERLAY_DIRECTORY_PICKER;
-                    add_effect(effects, LOGIC_EFFECT_DIRECTORY_OPEN, 0, 0);
-                }
-                break;
             case ROOT_ABOUT: add_effect(effects, LOGIC_EFFECT_REFRESH_PROGRAMS, 0xAB0, 0); break;
             default:
                 logic->overlay = logic->screen == APP_SCREEN_RUNNING ? OVERLAY_CONFIRM_EXIT_GAME : OVERLAY_CONFIRM_EXIT_APP;
@@ -604,6 +595,22 @@ void logic_handle_button(AppLogic *logic, int pad, bool pressed, LogicEffects *e
         if (pad == PAD_Y) {
             logic->overlay = OVERLAY_PROGRAM_MENU;
             logic->program_menu_focus = 0;
+            return;
+        }
+        /* v0.1.7: library tabs are switched with L2 (left) and R2 (right);
+         * L1/R1 page through the list. */
+        if (pad == PAD_L2 || pad == PAD_R2) {
+            int dir = pad == PAD_R2 ? 1 : -1;
+            logic->library_tab = wrap_index(logic->library_tab + dir, LIBRARY_TAB_COUNT);
+            logic->program_focus = 0;
+            add_effect(effects, LOGIC_EFFECT_LIBRARY_TAB, logic->library_tab, 0);
+            return;
+        }
+        if (pad == PAD_L1 || pad == PAD_R1) {
+            if (logic->program_count > 0) {
+                int delta = pad == PAD_R1 ? LOGIC_LIBRARY_PAGE_ROWS : -LOGIC_LIBRARY_PAGE_ROWS;
+                logic->program_focus = wrap_index(logic->program_focus + delta, logic->program_count);
+            }
             return;
         }
         if (logic->program_count > 0) {

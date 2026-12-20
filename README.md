@@ -3,10 +3,13 @@
 A button-first **J2ME (MIDP 2.0 / CLDC)** game player for Gizlet OS handhelds, built on the
 [FreeJ2ME](https://github.com/hex007/freej2me) emulator.
 
-EasyJ2me plays the player's own `.jar` MIDlets — the classic 2000s feature-phone games — from the
-J2ME folder (on Gizlet OS: `/media/tf2/EasyJ2me`, then `/media/tf1/EasyJ2me`, then `/home/EasyJ2me`,
-each created if missing; a workstation preview uses `j2me/` inside its save directory) or from any
-folder chosen in **SELECT → J2ME 目录**.
+EasyJ2me plays the player's own `.jar` MIDlets — the classic 2000s feature-phone games — from
+three folders on Gizlet OS: `/home/EasyJ2me`, `/media/tf1/EasyJ2me` and `/media/tf2/EasyJ2me`
+(a workstation preview uses `j2me/` inside its save directory).  Every start scans all of them and
+merges the JARs into one library.  Starting a game installs its JAR into the app's own `j2me-data`
+folder and later starts launch that installed copy directly; deleting the game also removes the
+installed data.  The library has All / Favorites / History tabs (L2/R2), L1/R1 paging, held D-pad
+auto-repeat and a sequence number + scrollbar per list.
 
 ## UI on 640x480
 
@@ -41,8 +44,9 @@ The library and every menu use fixed gamepad controls:
 - **A**: confirm / run; in a game, the right softkey.
 - **B**: back / cancel; in a game, OK.
 - **X**: refresh the library; in a game, key 0.
+- **L2 / R2**: switch the library tab (All / Favorites / History); **L1 / R1**: page up / page down.
 - **Y**: game menu (favorites, sort order, delete JAR); in a game, the left softkey.
-- **SELECT**: program menu at any time — 显示设置, 按键映射, 机型与声音, J2ME 目录, 关于, 退出.
+- **SELECT**: program menu at any time — 显示设置, 按键映射, 机型与声音, 关于, 退出.
 - **START**: "返回主页？" — A exits the running game back to the library, B keeps playing.
 - **L1/R1/L2/R2, analog sticks**: mapped to the remaining keypad keys (see 按键映射).
 

@@ -76,11 +76,20 @@ static bool is_skipped_dir(const char *name)
 static void add_program(ProgramList *list, const char *root, const char *relative, const char *name, long size)
 {
     if (list->count >= EASYJ2ME_MAX_PROGRAMS) return;
+    /* v0.1.7: several folders are merged into one library.  A jar file name that
+     * is already listed (an installed copy in j2me-data, or the same game in
+     * another folder) is not added a second time. */
+    char new_name[256];
+    program_display_name(name, new_name, sizeof(new_name));
+    for (int i = 0; i < list->count; ++i) {
+        if (easy_strcasecmp(list->items[i].name, new_name) == 0) return;
+    }
     Program *p = &list->items[list->count++];
     memset(p, 0, sizeof(*p));
     join_path(p->path, sizeof(p->path), root, relative);
-    snprintf(p->rel_path, sizeof(p->rel_path), "%s", relative);
-    program_display_name(name, p->name, sizeof(p->name));
+    /* v0.1.7: the absolute path is the stable key (favourites, profiles, history). */
+    snprintf(p->rel_path, sizeof(p->rel_path), "%s", p->path);
+    snprintf(p->name, sizeof(p->name), "%s", new_name);
     const char *slash = strrchr(relative, '/');
     if (slash && slash > relative) {
         size_t n = (size_t)(slash - relative);
@@ -146,6 +155,13 @@ void programs_scan(const char *root, ProgramList *list)
 {
     memset(list, 0, sizeof(*list));
     if (!root || !*root) return;
+    scan_dir(root, "", 0, list);
+}
+
+/* v0.1.7: append another root's JARs to the same merged list. */
+void programs_scan_append(const char *root, ProgramList *list)
+{
+    if (!list || !root || !*root) return;
     scan_dir(root, "", 0, list);
 }
 
@@ -523,7 +539,7 @@ static float ui_text(J2meUi *ui, float x, float y, float size, SDL_Color color, 
 {
     /* The layout is authored at 640x480; the renderer multiplies by ui->scale.
      * Sizes below 24 px at scale 1.0 are raised to the 24 px readability floor. */
-    if (size < FONT_CAPTION) size = FONT_CAPTION;
+    if (size < 14.0f) size = 14.0f;
     if (!text || !*text) return 0.0f;
     int px = (int)lroundf(size * ui->scale);
     TextTexture *entry = text_get(ui, text, px, color);
@@ -536,7 +552,7 @@ static float ui_text(J2meUi *ui, float x, float y, float size, SDL_Color color, 
 static float ui_text_width(J2meUi *ui, float size, const char *text)
 {
     if (!text || !*text || !g_font.ready) return 0.0f;
-    if (size < FONT_CAPTION) size = FONT_CAPTION;
+    if (size < 14.0f) size = 14.0f;
     int px = (int)lroundf(size * ui->scale);
     return (text_advance(px, text) + 5.0f) / ui->scale;
 }
@@ -760,7 +776,7 @@ static void draw_logo(J2meUi *ui, float x, float y, float size)
 
 static void draw_keycap(J2meUi *ui, float x, float y, const char *key, float size, bool strong)
 {
-    if (size < FONT_CAPTION) size = FONT_CAPTION;
+    if (size < 14.0f) size = 14.0f;
     SDL_Color bg = strong ? PAL.accent : color_rgba(32, 50, 76, 255);
     SDL_Color fg = strong ? PAL.dark : color_rgba(255, 223, 170, 255);
     float tw = ui_text_width(ui, size, key);
@@ -788,7 +804,7 @@ static float hints_width(J2meUi *ui, const Hint *hints, int count, float size)
 
 static void draw_hints(J2meUi *ui, float x, float y, const Hint *hints, int count, float size)
 {
-    if (size < FONT_CAPTION) size = FONT_CAPTION;
+    if (size < 14.0f) size = 14.0f;
     for (int i = 0; i < count; ++i) {
         float tw = ui_text_width(ui, size, hints[i].key);
         ui_round_rect(ui, x, y, tw + 14.0f, size + 8.0f, 5.0f, color_rgba(35, 54, 82, 255));
@@ -811,17 +827,17 @@ static void draw_header(J2meUi *ui, const UiScene *scene)
     float left = content_left(ui);
     float right = content_right(ui);
     float logo = 50.0f;
-    draw_logo(ui, left, 8.0f, logo);
+    draw_logo(ui, left, 6.0f, logo);
     ui_text_bold(ui, left + logo + 10.0f, 0.0f, FONT_HEADER, PAL.text, "EasyJ2me");
-    ui_text(ui, left + logo + 11.0f, 43.0f, FONT_CAPTION, PAL.muted,
-            text_zh_or_en(en, "掌机 J2ME 游戏库", "Handheld J2ME"));
+    /* v0.1.7: the subtitle was removed - the handheld tabs (all / favourites /
+     * history) live in the space under the title instead. */
     char badge[40];
     snprintf(badge, sizeof(badge), "v%s", scene->version ? scene->version : "1.0.0");
     float bw = ui_text_width(ui, FONT_CAPTION, badge) + 22.0f;
     ui_round_outline(ui, right - bw, 18.0f, bw, 36.0f, 18.0f, color_rgba(66, 88, 120, 255),
                      color_rgba(20, 35, 55, 235));
     ui_text_center(ui, right - bw * 0.5f, 22.0f, FONT_CAPTION, PAL.accent_soft, badge);
-    ui_rect(ui, left, 82.0f, right - left, 1.0f, color_rgba(66, 93, 128, 80));
+    ui_rect(ui, left, 62.0f, right - left, 1.0f, color_rgba(66, 93, 128, 80));
 }
 
 static void draw_cartridge(J2meUi *ui, float cx, float y, float scale, bool english)
@@ -877,60 +893,101 @@ static void render_library(J2meUi *ui, const UiScene *scene)
 
     float left = content_left(ui), right = content_right(ui);
     float cw = right - left;
-    float footer_y = ui->vh - 82.0f;
-    float list_y = 132.0f;
-    float list_bottom = footer_y - 8.0f;
+    float footer_y = ui->vh - 44.0f;
+    float tabs_y = 70.0f;
+    float list_y = 118.0f;
+    float list_bottom = footer_y - 6.0f;
+    int tab = logic ? logic->library_tab : LIBRARY_TAB_ALL;
+    if (tab < 0 || tab >= LIBRARY_TAB_COUNT) tab = LIBRARY_TAB_ALL;
 
-    ui_text_bold(ui, left, 88.0f, FONT_TITLE, PAL.text,
-                 text_zh_or_en(en, "我的 J2ME 游戏", "My games"));
-    char count_text[80];
+    /* v0.1.7: handheld tabs  [L2] 全部 收藏 历史 [R2]  (L2/R2 switch them) */
+    {
+        const char *names_zh[] = { "全部", "收藏", "历史" };
+        const char *names_en[] = { "All", "Favorites", "History" };
+        draw_keycap(ui, left, tabs_y + 4.0f, "L2", FONT_CAPTION, false);
+        float rw_cap = ui_text_width(ui, FONT_CAPTION, "R2") + 14.0f;
+        draw_keycap(ui, right - rw_cap, tabs_y + 4.0f, "R2", FONT_CAPTION, false);
+        float tab_left = left + 50.0f;
+        float tab_right = right - 50.0f;
+        float tab_w = (tab_right - tab_left) / (float)LIBRARY_TAB_COUNT;
+        for (int i = 0; i < LIBRARY_TAB_COUNT; ++i) {
+            bool active = i == tab;
+            float tx = tab_left + tab_w * (float)i;
+            if (active) {
+                ui_round_rect(ui, tx + 3.0f, tabs_y, tab_w - 6.0f, 40.0f, 12.0f,
+                              color_rgba(52, 45, 38, 250));
+                ui_round_rect(ui, tx + 12.0f, tabs_y + 36.0f, tab_w - 24.0f, 3.0f, 1.5f, PAL.accent);
+            }
+            ui_text_bold_center(ui, tx + tab_w * 0.5f, tabs_y + 4.0f, FONT_BODY,
+                                active ? PAL.accent_soft : PAL.muted, en ? names_en[i] : names_zh[i]);
+        }
+    }
+
     int total = programs ? programs->count : 0;
-    snprintf(count_text, sizeof(count_text), en ? "%d games" : "共 %d 个", total);
-    ui_text_right(ui, right, 95.0f, FONT_CAPTION, PAL.muted, count_text);
-
     if (total == 0) {
         ui_round_outline(ui, left, list_y, cw, list_bottom - list_y, 18.0f,
                          color_rgba(48, 72, 103, 255), color_rgba(12, 24, 41, 225));
         float cx = ui->vw * 0.5f;
         draw_cartridge(ui, cx, list_y + 14.0f, 0.85f, en);
-        ui_text_bold_center(ui, cx, list_y + 102.0f, FONT_TITLE, PAL.text,
-                            text_zh_or_en(en, "还没有可运行的 Java 游戏", "No J2ME games yet"));
-        char guide[EASYJ2ME_MAX_PATH + 240];
-        snprintf(guide, sizeof(guide), en
-                 ? "Copy .jar files into %s, then come back here to run them."
-                 : "将 .jar 文件放入 %s，然后返回这里即可运行。", scene->data_root ? scene->data_root : "");
+        const char *title;
+        char guide[EASYJ2ME_MAX_PATH + 300];
+        if (tab == LIBRARY_TAB_FAVORITES) {
+            title = text_zh_or_en(en, "还没有收藏的游戏", "No favourites yet");
+            snprintf(guide, sizeof(guide), "%s", en
+                     ? "Press Y on a game and choose Add favourite; it will then be listed here."
+                     : "在游戏上按 Y 打开游戏菜单，选择「添加收藏」后就会出现在这里。");
+        } else if (tab == LIBRARY_TAB_HISTORY) {
+            title = text_zh_or_en(en, "还没有游玩记录", "No play history yet");
+            snprintf(guide, sizeof(guide), "%s", en
+                     ? "Games you have run are listed here, most recent first."
+                     : "运行过的游戏会按最近游玩的顺序列在这里。");
+        } else {
+            title = text_zh_or_en(en, "还没有可运行的 Java 游戏", "No J2ME games yet");
+            snprintf(guide, sizeof(guide), "%s", en
+                     ? "Copy .jar games into /home/EasyJ2me, /media/tf1/EasyJ2me or /media/tf2/EasyJ2me, then come back here to run them."
+                     : "将 .jar 游戏放入 /home/EasyJ2me、/media/tf1/EasyJ2me 或 /media/tf2/EasyJ2me，返回这里即可运行。");
+        }
+        ui_text_bold_center(ui, cx, list_y + 102.0f, FONT_TITLE, PAL.text, title);
         ui_wrapped(ui, 0.0f, list_y + 148.0f, cw - 44.0f, FONT_CAPTION, PAL.muted, guide, 31.0f, true, cx);
-        const char *tip = text_zh_or_en(en,
-            "支持子文件夹 · 内置 Java 运行时 · X 刷新 · Y 菜单",
-            "Subfolders · built-in runtime · X refresh · Y menu");
-        ui_text_center(ui, cx, list_y + 224.0f, FONT_CAPTION, PAL.faint, tip);
     } else {
-        float gap = 4.0f, row_h = 60.0f;
+        float gap = 4.0f, row_h = 58.0f;
         int visible = (int)floorf((list_bottom - list_y + gap) / (row_h + gap));
         if (visible < 1) visible = 1;
-        if (visible > total) visible = total;
+        int draw_rows = visible < total ? visible : total;
         int focus = logic ? logic->program_focus : 0;
-        int first = focus - visible / 2;
+        int first = scene ? scene->library_first : 0;
         if (first < 0) first = 0;
-        if (first + visible > total) first = total - visible;
+        if (first > total - draw_rows) first = total - draw_rows;
+        if (first < 0) first = 0;
+        float row_w = cw - 16.0f;
 
-        for (int row = 0; row < visible; ++row) {
+        for (int row = 0; row < draw_rows; ++row) {
             int index = first + row;
             const Program *p = &programs->items[index];
             float y = list_y + row * (row_h + gap);
             bool selected = index == focus;
             SDL_Color bg = selected ? color_rgba(32, 48, 70, 250) : color_rgba(16, 30, 49, 230);
             SDL_Color border = selected ? color_rgba(255, 184, 77, 205) : color_rgba(46, 69, 99, 220);
-            ui_round_outline(ui, left, y, cw, row_h, 13.0f, border, bg);
+            ui_round_outline(ui, left, y, row_w, row_h, 13.0f, border, bg);
             if (selected) ui_round_rect(ui, left + 1.0f, y + 12.0f, 4.0f, row_h - 24.0f, 2.0f, PAL.accent);
+
+            /* v0.1.7: sequence number on the left side of each row. */
+            char seq[24];
+            snprintf(seq, sizeof(seq), "%03d", index + 1);
+            ui_text(ui, left + 8.0f, y + 15.0f, 21.0f, selected ? PAL.accent_soft : PAL.faint, seq);
+
             /* J2ME tile: no text (fonts stay >= 24 px), a screen and keypad dots. */
-            ui_round_rect(ui, left + 13.0f, y + 10.0f, 40.0f, 40.0f, 10.0f,
+            float tile_x = left + 46.0f;
+            ui_round_rect(ui, tile_x, y + 11.0f, 36.0f, 36.0f, 9.0f,
                           selected ? color_rgba(255, 184, 77, 255) : color_rgba(37, 61, 93, 255));
-            ui_round_rect(ui, left + 20.0f, y + 15.0f, 26.0f, 13.0f, 3.0f,
+            ui_round_rect(ui, tile_x + 6.0f, y + 15.0f, 24.0f, 12.0f, 3.0f,
                           selected ? color_rgba(18, 37, 61, 255) : color_rgba(255, 224, 153, 255));
             for (int dot = 0; dot < 3; ++dot)
-                ui_circle(ui, left + 25.0f + dot * 8.0f, y + 37.0f, 2.2f,
+                ui_circle(ui, tile_x + 11.0f + dot * 7.0f, y + 35.0f, 2.0f,
                           selected ? color_rgba(18, 37, 61, 255) : color_rgba(111, 148, 191, 255));
+
+            float text_x = tile_x + 42.0f;
+            float text_w = row_w - (text_x - left) - 92.0f;
             char shown_name[320];
             if (program_is_favorite(scene->favorites, p)) {
                 snprintf(shown_name, sizeof(shown_name), "%s  %s",
@@ -938,38 +995,47 @@ static void render_library(J2meUi *ui, const UiScene *scene)
             } else {
                 snprintf(shown_name, sizeof(shown_name), "%s", p->name);
             }
-            ui_text_ellipsis(ui, left + 62.0f, y + 2.0f, FONT_BODY, PAL.text, shown_name, cw - 172.0f);
+            ui_text_ellipsis(ui, text_x, y + 1.0f, FONT_BODY, PAL.text, shown_name, text_w);
             char meta[512], size_text[48];
             format_size(p->size, size_text, sizeof(size_text));
             if (p->folder[0]) snprintf(meta, sizeof(meta), "%s  ·  %s", p->folder, size_text);
             else snprintf(meta, sizeof(meta), "%s  ·  %s",
                           text_zh_or_en(en, "J2ME 游戏目录", "J2ME games"), size_text);
-            ui_text_ellipsis(ui, left + 62.0f, y + 30.0f, FONT_CAPTION, PAL.muted, meta, cw - 180.0f);
+            ui_text_ellipsis(ui, text_x, y + 29.0f, FONT_CAPTION, PAL.muted, meta, text_w);
             if (selected) {
                 const char *run = text_zh_or_en(en, "运行", "Run");
                 float run_w = ui_text_width(ui, FONT_CAPTION, run);
                 float key_w = ui_text_width(ui, FONT_CAPTION, "A") + 14.0f;
-                draw_keycap(ui, right - 14.0f - run_w - 8.0f - key_w, y + 13.0f, "A", FONT_CAPTION, true);
-                ui_text(ui, right - 14.0f - run_w, y + 16.0f, FONT_CAPTION, PAL.accent_soft, run);
+                float row_right = left + row_w;
+                draw_keycap(ui, row_right - 12.0f - run_w - 8.0f - key_w, y + 12.0f, "A", FONT_CAPTION, true);
+                ui_text(ui, row_right - 12.0f - run_w, y + 15.0f, FONT_CAPTION, PAL.accent_soft, run);
             }
+        }
+
+        /* v0.1.7: scrollbar on the right side of the list. */
+        float track_x = right - 5.0f;
+        float track_y = list_y;
+        float track_h = draw_rows * (row_h + gap) - gap;
+        ui_round_rect(ui, track_x, track_y, 4.0f, track_h, 2.0f, color_rgba(35, 54, 82, 220));
+        if (total > draw_rows) {
+            float thumb_h = fmaxf(22.0f, track_h * (float)draw_rows / (float)total);
+            float thumb_y = track_y + (track_h - thumb_h) * (float)first / (float)(total - draw_rows);
+            ui_round_rect(ui, track_x, thumb_y, 4.0f, thumb_h, 2.0f, PAL.accent);
         }
     }
 
     ui_rect(ui, left, footer_y, cw, 1.0f, color_rgba(66, 93, 128, 80));
-    Hint hints1[] = {
+    /* v0.1.7: one single hint line, shrunk as needed to fit the handheld width. */
+    Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
         { "A", text_zh_or_en(en, "运行", "Run") },
         { "X", text_zh_or_en(en, "刷新", "Refresh") },
         { "Y", text_zh_or_en(en, "游戏菜单", "Game menu") },
-    };
-    draw_hints(ui, left, footer_y + 6.0f, hints1, 4, FONT_CAPTION);
-    Hint hints2[] = {
         { "SELECT", text_zh_or_en(en, "菜单", "Menu") },
     };
-    draw_hints(ui, left, footer_y + 42.0f, hints2, 1, FONT_CAPTION);
-    if (total > 0) {
-        ui_text_right(ui, right, footer_y + 47.0f, FONT_CAPTION, PAL.faint, "J2ME · MIDP 2.0");
-    }
+    float hs = FONT_CAPTION;
+    while (hs > 14.0f && hints_width(ui, hints, 5, hs) > cw) hs -= 0.5f;
+    draw_hints_centered(ui, left + cw * 0.5f, footer_y + 3.0f, hints, 5, hs);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1008,19 +1074,21 @@ static void render_overlay_root(J2meUi *ui, const UiScene *scene)
                  text_zh_or_en(en, "程序菜单", "Program menu"));
     ui_text_right(ui, x + w - 24.0f, y + 36.0f, FONT_CAPTION, PAL.faint, "MENU");
 
-    const char *labels_en[] = { "Display settings", "Key mapping", "Phone & sound", "Install location", "About", "Exit" };
-    const char *labels_zh[] = { "显示设置", "按键映射", "机型与声音", "程序安装位置", "关于", "退出" };
+    /* v0.1.7: 5 rows - the install-location picker row was removed because every
+     * start scans /home/EasyJ2me, /media/tf1/EasyJ2me and /media/tf2/EasyJ2me. */
+    const char *labels_en[] = { "Display settings", "Key mapping", "Phone & sound", "About", "Exit" };
+    const char *labels_zh[] = { "显示设置", "按键映射", "机型与声音", "关于", "退出" };
     const char *subs_en[] = { "Position, scaling, orientation, frame rate", "What each pad input sends to the game",
-                              "Phone key layout, volume and frame rate", "Choose where .jar games live",
+                              "Phone key layout, volume and frame rate",
                               "Version, runtime and credits", "Leave the running game" };
     const char *subs_zh[] = { "位置 · 缩放方式 · 旋转方向 · 帧率", "设置实体按键发送给游戏的按键",
-                              "手机键位、音量与帧率", "选择游戏所在的 J2ME 目录", "版本、运行时与致谢", "停止当前游戏或退出模拟器" };
-    const char *nums[] = { "01", "02", "03", "04", "05", "06" };
+                              "手机键位、音量与帧率", "版本、运行时与致谢", "停止当前游戏或退出模拟器" };
+    const char *nums[] = { "01", "02", "03", "04", "05" };
     float rows_y = y + 80.0f, row_h = 48.0f, gap = 4.0f;
     for (int i = 0; i < LOGIC_ROOT_ITEMS; ++i) {
         float ry = rows_y + i * (row_h + gap);
         bool selected = logic->root_focus == i;
-        bool available = !(i == ROOT_DIRECTORY && logic->screen == APP_SCREEN_RUNNING);
+        bool available = true;
         SDL_Color bg = selected ? color_rgba(52, 45, 38, 250) : color_rgba(19, 34, 54, 235);
         SDL_Color border = selected ? color_rgba(255, 184, 77, 190) : color_rgba(45, 68, 98, 220);
         ui_round_outline(ui, x + 18.0f, ry, w - 36.0f, row_h, 12.0f, border, bg);
@@ -1031,8 +1099,6 @@ static void render_overlay_root(J2meUi *ui, const UiScene *scene)
         ui_text_right(ui, x + w - 30.0f, ry + 8.0f, FONT_TITLE, selected && available ? PAL.accent : PAL.faint, ">");
     }
     const char *sub = en ? subs_en[logic->root_focus] : subs_zh[logic->root_focus];
-    if (logic->root_focus == ROOT_DIRECTORY && logic->screen == APP_SCREEN_RUNNING)
-        sub = en ? "Return home first to change the directory" : "请先退出游戏再修改目录";
     ui_text_ellipsis(ui, x + 26.0f, y + h - 66.0f, FONT_CAPTION, PAL.muted, sub, w - 52.0f);
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
@@ -1561,15 +1627,15 @@ static void render_overlay_about(J2meUi *ui, const UiScene *scene)
     const char *lines_en[] = {
         "A J2ME (MIDP 2.0 / CLDC) game player for Gizlet OS, built on the FreeJ2ME engine (GPL-3.0).",
         "Runs on OpenJDK 8; .jar games start straight from the library.",
-        "J2ME folder: EasyJ2me on TF2, then TF1, then /home/EasyJ2me (or pick one in the menu).",
-        "SELECT opens the menu, START returns home, A/B confirm and go back.",
+        "Games live in /home/EasyJ2me, /media/tf1/EasyJ2me or /media/tf2/EasyJ2me; all are scanned, and starting one installs it to j2me-data.",
+        "L2/R2 switch All / Favorites / History; L1/R1 page. SELECT opens the menu, START returns home, A/B confirm and go back.",
         "Fonts follow the emulated screen resolution; pad buttons can be remapped."
     };
     const char *lines_zh[] = {
         "Gizlet OS 上的 J2ME（MIDP 2.0 / CLDC）游戏播放器，基于 FreeJ2ME 引擎（GPL-3.0）。",
         "使用 OpenJDK 8 运行时，在游戏库中直接启动 .jar 游戏。",
-        "J2ME 目录：优先 TF2 卡的 EasyJ2me，其次 TF1，最后 /home/EasyJ2me；也可在菜单中选择。",
-        "SELECT 打开菜单，START 返回主页，A/B 确认与返回。",
+        "游戏放在 /home/EasyJ2me、/media/tf1/EasyJ2me 或 /media/tf2/EasyJ2me，启动时全部扫描；运行时会安装到 j2me-data。",
+        "L2/R2 切换全部、收藏、历史；L1/R1 翻页。SELECT 打开菜单，START 返回主页，A/B 确认与返回。",
         "字体随模拟屏幕分辨率缩放，手柄按键可重新映射。"
     };
     float ty = y + 104.0f;
