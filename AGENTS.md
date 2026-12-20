@@ -436,3 +436,10 @@ first release; do not promote to stable without the player's approval.  Never co
   WITHOUT throws, so the implementation must not declare IOException - closed/timeout throw RuntimeException.
   Standalone harness build/SmsHarness.java verified: open -> newMessage -> setPayloadText -> send -> listener
   notified -> receive gives the reply. Version 0.1.12 uploaded to DEV only; stable still v0.1.7-dev.7.
+
+- v0.2.0 (release): removed the development diagnostics/hooks added during the 0.1.x rounds: the SMS
+  'easyj2me: simulated SMS ...' prints, EasyJ2meHost data-dir-fallback / rms-suite-dir prints, the RecordStore
+  lastError field + its path/open/read printStackTrace diagnostics (both javax copies), the MIDletLoader
+  describeFailure lastError toast hook, and the capture-only scenarios trigger/repeat/librarynav/tabfav/
+  tabhis. All behaviour stays (SMS simulation, rms mkdirs/fallback, error text without stack frames).
+  EASYJ2ME_VERSION + gizlet.toml = 0.2.0. Promoted to STABLE as the 0.2.0 official release.

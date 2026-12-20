@@ -32,9 +32,6 @@ public class RecordStore
 	public static final int AUTHMODE_ANY = 1;
 	public static final int AUTHMODE_PRIVATE = 0;
 
-	/* v0.1.4: last RecordStore open/read failure, shown in the error toast to help diagnostics. */
-	public static String lastError = null;
-
 
 	private String name;
 
@@ -103,7 +100,6 @@ public class RecordStore
 			File rmsParent = new File(rmsFile).getParentFile();
 			if (rmsParent != null && !rmsParent.isDirectory()) rmsParent.mkdirs();
 			if (!rmsDir.isDirectory() || (rmsParent != null && !rmsParent.isDirectory())) {
-				System.out.println("easyj2me: RMS mkdirs failed: " + rmsPath);
 				Files.createDirectories(Paths.get(rmsPath));
 				java.nio.file.Path parent = Paths.get(rmsFile).getParent();
 				if (parent != null) Files.createDirectories(parent);
@@ -111,10 +107,6 @@ public class RecordStore
 		}
 		catch (Exception e)
 		{
-			// v0.1.3: include the exception in host.log for diagnostics.
-			lastError = "RecordStore path: " + e + " (" + rmsPath + ")";
-			System.out.println("Problem Creating Record Store Path: "+rmsPath);
-			e.printStackTrace();
 			throw(new RecordStoreException("Problem Creating Record Store Path "+rmsPath));
 		}
 		file = new File(rmsFile);
@@ -137,9 +129,6 @@ public class RecordStore
 			}
 			catch (Exception e)
 			{
-				lastError = "RecordStore open: " + e + " (" + rmsFile + ")";
-				System.out.println("Problem Opening Record Store (createIfNecessary "+createIfNecessary+"): "+rmsFile);
-				e.printStackTrace();
 				throw(new RecordStoreException("Problem Opening Record Store (createIfNecessary "+createIfNecessary+"): "+rmsFile));
 			}
 		}
@@ -183,7 +172,6 @@ public class RecordStore
 		}
 		catch (Exception e)
 		{
-			lastError = "RecordStore read: " + e + " (" + rmsFile + ")";
 			System.out.println("Problem Reading Record Store: "+rmsFile);
 			System.out.println(e.getMessage());
 			throw(new RecordStoreException("Problem Reading Record Store: "+rmsFile));

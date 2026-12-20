@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "0.1.12"
+#define EASYJ2ME_VERSION "0.2.0"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -2405,34 +2405,6 @@ static void prepare_capture_scenario(App *app)
             app->logic.program_focus = 0;
             app_start_program(app, 0);
         }
-    } else if (strcmp(scenario, "trigger") == 0) {
-        /* verify the trigger axis events reach the library tab logic (v0.1.8) */
-        SDL_Event ev;
-        memset(&ev, 0, sizeof(ev));
-        ev.type = SDL_CONTROLLERAXISMOTION;
-        ev.caxis.axis = SDL_CONTROLLER_AXIS_TRIGGERLEFT;
-        ev.caxis.value = 20000;
-        app_handle_event(app, &ev);
-        ev.caxis.value = 0;
-        app_handle_event(app, &ev);
-    } else if (strcmp(scenario, "repeat") == 0) {
-        /* verify the held-direction repeat tick (v0.1.8) */
-        app_handle_pad(app, PAD_DPAD_DOWN, true);
-        Uint64 until = SDL_GetTicks64() + 1600;
-        while (SDL_GetTicks64() < until) {
-            easy_sleep_ms(10);
-            app_tick_maintenance(app);
-        }
-        app_handle_pad(app, PAD_DPAD_DOWN, false);
-    } else if (strcmp(scenario, "librarynav") == 0) {
-        for (int i = 0; i < 6; ++i) {
-            app_handle_pad(app, PAD_DPAD_DOWN, true); app_handle_pad(app, PAD_DPAD_DOWN, false);
-        }
-    } else if (strcmp(scenario, "tabfav") == 0) {
-        app_handle_pad(app, PAD_R2, true); app_handle_pad(app, PAD_R2, false);
-    } else if (strcmp(scenario, "tabhis") == 0) {
-        app_handle_pad(app, PAD_R2, true); app_handle_pad(app, PAD_R2, false);
-        app_handle_pad(app, PAD_R2, true); app_handle_pad(app, PAD_R2, false);
     } else if (strcmp(scenario, "library") != 0) {
         SDL_Log("EasyJ2me: unknown capture scenario '%s'; using library", scenario);
     }

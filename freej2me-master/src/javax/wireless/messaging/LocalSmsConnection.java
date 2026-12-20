@@ -90,7 +90,6 @@ public class LocalSmsConnection implements MessageConnection
 			}
 		}
 		catch (Throwable t) { }
-		System.out.println("easyj2me: simulated SMS send (offline) " + address + " [" + payload + "]");
 		final String replyAddress = address;
 		Thread t = new Thread(new Runnable()
 		{
@@ -118,7 +117,6 @@ public class LocalSmsConnection implements MessageConnection
 			l = listener;
 			notifyAll();
 		}
-		System.out.println("easyj2me: simulated SMS reply delivered to " + address);
 		if (l != null)
 		{
 			try { l.notifyIncomingMessage(this); }
