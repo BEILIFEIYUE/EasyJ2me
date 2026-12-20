@@ -81,6 +81,13 @@ public class Connector
 	public static Connection open(String name, int mode, boolean timeouts) throws IOException
 	{
 		if (name == null) throw new IllegalArgumentException("name is null");
+		if (name.startsWith("sms://"))
+		{
+			/* v0.1.12: offline simulated SMS connection (sends succeed + a
+			 * payment-confirmation reply is queued) instead of throwing
+			 * ConnectionNotFoundException on every sms:// payment attempt. */
+			return new javax.wireless.messaging.LocalSmsConnection(name);
+		}
 		if (name.startsWith("http://") || name.startsWith("https://"))
 		{
 			return new org.recompile.mobile.MobileHttpConnection(name, mode, timeouts);

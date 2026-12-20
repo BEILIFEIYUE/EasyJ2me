@@ -424,3 +424,15 @@ first release; do not promote to stable without the player's approval.  Never co
   on the canvas Graphics2D, so glyphs are hard pixels and integer upscaling is the crisp 1px->4px look
   (SDL texture filtering was already SDL_HINT_RENDER_SCALE_QUALITY=0/nearest). Version 0.1.11 uploaded to DEV
   only; stable still v0.1.7-dev.7.
+
+- v0.1.12 (SMS payment): Connector.open("sms://...") used to throw ConnectionNotFoundException, so the
+  ~1344/3000 JARs that use javax.wireless.messaging for SMS payment showed 'send failed'. The player chose
+  'simulate payment success and unlock'. New freej2me-master/src/javax/wireless/messaging/LocalSmsConnection.java:
+  Connector.open sms:// returns it; newMessage(text|binary) -> LocalSmsMessage (one class implements both
+  TextMessage and BinaryMessage); send() logs 'easyj2me: simulated SMS send (offline) <addr> [payload]' and
+  after 300 ms queues a payment-success reply TextMessage for the same address with payload
+  '支付成功，已成功购买，感谢使用。支付成功' and calls the MessageListener (or a later receive() returns it;
+  receive() waits up to 5 s). numberOfSegments/close implemented. Note this WMA interface declares send/receive
+  WITHOUT throws, so the implementation must not declare IOException - closed/timeout throw RuntimeException.
+  Standalone harness build/SmsHarness.java verified: open -> newMessage -> setPayloadText -> send -> listener
+  notified -> receive gives the reply. Version 0.1.12 uploaded to DEV only; stable still v0.1.7-dev.7.
