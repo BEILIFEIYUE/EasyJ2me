@@ -861,11 +861,9 @@ static void draw_cartridge(J2meUi *ui, float cx, float y, float scale, bool engl
 
 static void draw_game_screen(J2meUi *ui, const UiScene *scene)
 {
-    int cx = (int)lroundf(scene->lcd_center_x * ui->scale);
-    int cy = (int)lroundf(scene->lcd_center_y * ui->scale);
-    int half_w = (int)lroundf(scene->lcd_dst_w * ui->scale * 0.5f) + 6;
-    int half_h = (int)lroundf(scene->lcd_dst_h * ui->scale * 0.5f) + 6;
-    fill_px(ui, cx - half_w, cy - half_h, half_w * 2, half_h * 2, color_rgba(2, 5, 10, 255));
+    /* v0.1.10: the black rectangle that used to be painted behind the emulated
+     * LCD (a vertical dark band around a portrait game screen) is gone - the
+     * full app wallpaper now shows around the game. */
     if (scene->lcd_texture) {
         SDL_Rect dst = {
             (int)lroundf(scene->lcd_dst_x * ui->scale),

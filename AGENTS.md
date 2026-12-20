@@ -405,3 +405,9 @@ first release; do not promote to stable without the player's approval.  Never co
   build/AudioHarness.java: 5 s tone with simulated consumption -> written 442368 B = 5.01 s, max lead 10227 B
   (~116 ms); Manager.playTone 200 ms -> 18432 B; Nokia Sound(440,300) -> 26624 B. Version 0.1.9 uploaded to
   DEV only; stable still v0.1.7-dev.7 - the player decides when to promote.
+
+- v0.1.10: the player clarified the 'startup black mask': after a JAR starts (once the loading panel ends) there was a
+  vertical black rectangle on the canvas. That was draw_game_screen() in ui.c: fill_px(cx-half_w, cy-half_h,
+  half_w*2, half_h*2, color_rgba(2,5,10,255)) painting a black backdrop 6 px bigger than the 240x320 LCD
+  (spans the full height). Removed it - the full app wallpaper now shows around the game screen. Version
+  0.1.10, screenshot-5-game.png recaptured. Uploaded to DEV only; stable still v0.1.7-dev.7.
