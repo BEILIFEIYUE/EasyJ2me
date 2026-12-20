@@ -148,6 +148,7 @@ public class EasyJ2meHost
 			seqFile.write(0);
 			audioFile = new RandomAccessFile(new File(dataDir, "audio.pcm"), "rw");
 			audioFile.setLength(0);
+			PlatformPlayer.setAudioProgressFile(new File(dataDir, "audio.pos"));
 			inputFile = new RandomAccessFile(new File(dataDir, "input.bin"), "rw");
 			inputFile.setLength(0);
 		}

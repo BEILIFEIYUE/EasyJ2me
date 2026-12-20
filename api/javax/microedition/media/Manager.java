@@ -54,7 +54,8 @@ public final class Manager
 	
 	public static void playTone(int note, int duration, int volume)
 	{
-		System.out.println("Play Tone");
+		/* v0.1.9: was a stub that printed "Play Tone" only. */
+		PlatformPlayer.playTone(note, duration, volume);
 	}
 
 }

@@ -34,6 +34,8 @@ typedef struct HostState {
     int seq_fd;
     int size_fd;
     int audio_fd;
+    long long audio_bytes_read;   /* v0.1.9: position feedback for the Java synth */
+    long long audio_pos_written;
     int last_seq;
     int lcd_width;
     int lcd_height;
@@ -919,6 +921,21 @@ int host_read_audio(unsigned char *out, int max_bytes)
 #endif
         if (n <= 0) break;
         total += (size_t)n;
+    }
+    /* v0.1.9: tell the Java synthesizer how many bytes the sound device has
+     * consumed.  It only produces up to a small buffer ahead of this, which
+     * removes the clock drift (out-of-sync audio) and the underruns that made
+     * the sound stutter. */
+    if (total > 0) {
+        g_host.audio_bytes_read += (long long)total;
+        char pospath[1200];
+        snprintf(pospath, sizeof(pospath), "%s/audio.pos", g_host.media_dir);
+        FILE *pf = fopen(pospath, "wb");
+        if (pf) {
+            fprintf(pf, "%lld\n", g_host.audio_bytes_read);
+            fclose(pf);
+            g_host.audio_pos_written = g_host.audio_bytes_read;
+        }
     }
     return (int)total;
 }

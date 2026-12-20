@@ -36,16 +36,46 @@ public class PlatformPlayer implements Player
 
 	private static volatile AudioSink sink = null;
 	private static final SoundMixer mixer = new SoundMixer();
+	/* v0.1.9: audio.pos says how many audio.pcm bytes the sound device consumed. */
+	private static volatile java.io.File progressFile = null;
 
 	public static void setAudioSink(AudioSink newSink)
 	{
 		sink = newSink;
 	}
 
+	public static void setAudioProgressFile(java.io.File f) { progressFile = f; }
+
 	/** Called from the host main loop; renders whatever is due. */
 	public static void pumpAudio()
 	{
 		mixer.pump();
+	}
+
+	/** v0.1.9: JSR-135 Manager.playTone.  Builds a one-shot tone sequence from the MIDI note number. */
+	public static void playTone(int note, int duration, int volume)
+	{
+		if (Mobile.sound == false || duration <= 0) return;
+		try
+		{
+			int n = note < 0 ? 0 : (note > 127 ? 127 : note);
+			int v = volume < 0 ? 0 : (volume > 100 ? 100 : volume);
+			String[] names = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+			String name = names[n % 12] + (n / 12 - 1);
+			String seq = "V" + v + "," + name + ":" + duration;
+			PlatformPlayer p = new PlatformPlayer(new ByteArrayInputStream(seq.getBytes("US-ASCII")), "audio/x-tone-seq");
+			p.start();
+		}
+		catch (Throwable t) { }
+	}
+
+	/** v0.1.9: Nokia Sound(int frequency, long duration) - nearest MIDI note. */
+	public static void playFrequencyTone(int frequency, long durationMs, int volume)
+	{
+		if (Mobile.sound == false || frequency <= 0 || durationMs <= 0) return;
+		int note = (int)Math.round(69.0 + 12.0 * Math.log((double)frequency / 440.0) / Math.log(2.0));
+		int dur = (int)Math.min(30000L, durationMs);
+		playTone(note, dur, volume);
 	}
 
 	/** Drops every player when a MIDlet stops. */
@@ -315,7 +345,7 @@ public class PlatformPlayer implements Player
 		{
 			if (!running) return -1;
 			int done = 0;
-			float gain = 0.25f * (toneVolume / 100.0f);
+			float gain = 0.20f * (toneVolume / 100.0f);
 			for (int i = 0; i < frames; i++)
 			{
 				if (noteSamplesLeft <= 0)
@@ -489,6 +519,15 @@ public class PlatformPlayer implements Player
 		private final short[] pcm = new short[512 * 2];
 		private long nextDueNs = 0;
 		private boolean started = false;
+		/* v0.1.9: consumption-driven pacing.  The old wall-clock pacing let the
+		 * synth run slightly ahead of (or behind) the sound device, so latency
+		 * drifted and the buffer underran (out-of-sync / stutter). */
+		private static final int TARGET_LEAD_FRAMES = 2048;   /* ~93 ms of audio ahead of the reader */
+		private long producedFrames = 0;
+		private long baseConsumedBytes = 0;
+		private boolean hasBaseline = false;
+		private long lastConsumedBytes = -1;
+		private long lastProgressCheckNs = 0;
 
 		synchronized void add(PlatformPlayer p)
 		{
@@ -505,21 +544,82 @@ public class PlatformPlayer implements Player
 			players.clear();
 			started = false;
 			nextDueNs = 0;
+			producedFrames = 0;
+			hasBaseline = false;
+			lastConsumedBytes = -1;
+			lastProgressCheckNs = 0;
 		}
 
 		synchronized void pump()
 		{
 			if (players.isEmpty()) { started = false; nextDueNs = 0; return; }
 			long now = System.nanoTime();
-			if (!started) { started = true; nextDueNs = now; }
-			int chunks = 0;
-			while (nextDueNs <= now && chunks < 4)
+			if (!started)
 			{
-				renderBlock(512);
-				nextDueNs += 512L * 1000000000L / SAMPLE_RATE;
-				chunks++;
+				started = true;
+				nextDueNs = now;
+				producedFrames = 0;
+				hasBaseline = false;
+				lastConsumedBytes = -1;
+				lastProgressCheckNs = 0;
 			}
-			if (now - nextDueNs > 2000000000L) nextDueNs = now;
+			if (progressFile != null && (lastProgressCheckNs == 0 || now - lastProgressCheckNs >= 20000000L))
+			{
+				lastProgressCheckNs = now;
+				long c = readProgress();
+				if (c >= 0) lastConsumedBytes = c;
+			}
+			if (lastConsumedBytes >= 0)
+			{
+				if (!hasBaseline) { baseConsumedBytes = lastConsumedBytes; hasBaseline = true; }
+				long played = (lastConsumedBytes - baseConsumedBytes) / 4;   /* 2ch x 16bit */
+				if (played < 0) played = 0;
+				int chunks = 0;
+				while (producedFrames - played < TARGET_LEAD_FRAMES && chunks < 4)
+				{
+					renderBlock(512);
+					producedFrames += 512;
+					chunks++;
+				}
+			}
+			else
+			{
+				/* No sound-device feedback (e.g. preview capture without audio): old clock pacing. */
+				int chunks = 0;
+				while (nextDueNs <= now && chunks < 4)
+				{
+					renderBlock(512);
+					nextDueNs += 512L * 1000000000L / SAMPLE_RATE;
+					producedFrames += 512;
+					chunks++;
+				}
+				if (now - nextDueNs > 2000000000L) nextDueNs = now;
+			}
+		}
+
+		private static long readProgress()
+		{
+			java.io.File f = progressFile;
+			if (f == null) return -1;
+			java.io.FileInputStream in = null;
+			try
+			{
+				in = new java.io.FileInputStream(f);
+				byte[] b = new byte[32];
+				int n = in.read(b);
+				if (n <= 0) return -1;
+				long v = 0;
+				int digits = 0;
+				for (int i = 0; i < n; i++)
+				{
+					int ch = b[i] & 0xFF;
+					if (ch >= '0' && ch <= '9') { v = v * 10 + (ch - '0'); digits++; }
+					else if (digits > 0) break;
+				}
+				return digits > 0 ? v : -1;
+			}
+			catch (Throwable t) { return -1; }
+			finally { if (in != null) try { in.close(); } catch (Throwable t) { } }
 		}
 
 		private void renderBlock(int frames)
@@ -544,7 +644,11 @@ public class PlatformPlayer implements Player
 			if (!any || target == null) return;
 			for (int i = 0; i < frames * 2; i++)
 			{
-				float v = mixBuffer[i];
+				/* v0.1.9: a little headroom plus a soft limiter instead of hard
+				 * clipping, so loud overlapping voices do not crackle / hurt. */
+				float v = mixBuffer[i] * 0.78f;
+				if (v > 0.75f) v = 0.75f + (v - 0.75f) / (1.0f + (v - 0.75f) * 3.0f);
+				else if (v < -0.75f) v = -0.75f + (v + 0.75f) / (1.0f - (v + 0.75f) * 3.0f);
 				if (v > 1.0f) v = 1.0f;
 				if (v < -1.0f) v = -1.0f;
 				pcm[i] = (short)(v * 32767.0f);
@@ -879,7 +983,7 @@ public class PlatformPlayer implements Player
 			vPhaseInc[slot] = (float)(2.0 * Math.PI * 440.0 * Math.pow(2.0, (note - 69) / 12.0) / SAMPLE_RATE);
 			float vel = velocity / 127.0f;
 			float vol = chVolume[channel] / 127.0f;
-			vTarget[slot] = vel * vel * vol * 0.16f;
+			vTarget[slot] = vel * vel * vol * 0.13f;
 			vAge[slot] = ageCounter++;
 		}
 

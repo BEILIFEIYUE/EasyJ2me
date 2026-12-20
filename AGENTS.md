@@ -387,3 +387,21 @@ first release; do not promote to stable without the player's approval.  Never co
   TRIGGERLEFT switches to 历史) and 'repeat' (hold DOWN 1.6 s: focus goes 1..11 and wraps; intervals 150->30 ms
   over 3 s). (c) startup toast removed (the 5 s dark box over the wallpaper/footer); only the missing-runtime
   toast remains. Version 0.1.8. Uploaded to DEV channel only - the player decides when to promote to stable.
+
+- v0.1.9: (1) normal game-exit toast is just '游戏已退出' - the host_log_tail text no longer gets appended (it
+  showed MIDlet/stack lines); log is still copied. (2) the 'put .jar games ...' hint toast only appears when the
+  merged library is EMPTY (startup + empty state). (3) every toast now lasts exactly 2 s: app_set_toast()
+  ignores the duration argument and sets toast_until = now + 2000. (4) audio: (a) consumption feedback: host.c
+  host_read_audio() counts the bytes the SDL callback consumed and writes <session>/audio.pos; SoundMixer
+  reads it every ~20 ms and renders only up to TARGET_LEAD_FRAMES=2048 (~93 ms) ahead of the consumed
+  position - fixes clock drift/out-of-sync and underrun stutter (wall-clock pacing kept only as fallback when
+  feedback is absent, e.g. preview capture). (b) audio_callback fills the whole SDL buffer in a loop (len may
+  exceed 4096) and clamps/validates volume. (c) mix has 0.78 headroom and a soft limiter instead of hard
+  clipping; MIDI per-voice gain 0.16 -> 0.13, tonePlayer gain 0.25 -> 0.20. (d) Manager.playTone was a plain
+  println stub -> PlatformPlayer.playTone(note,duration,volume) builds a one-shot tone sequence. (e) Nokia
+  com.nokia.mid.sound.Sound was a complete stub -> now routes WAV data through PlatformPlayer, tone data via
+  audio/x-tone-seq, Sound(freq,duration) via PlatformPlayer.playFrequencyTone; gain/stop/resume/release work.
+  (f) EasyJ2meHost sets PlatformPlayer.setAudioProgressFile(<dataDir>/audio.pos). Standalone harness
+  build/AudioHarness.java: 5 s tone with simulated consumption -> written 442368 B = 5.01 s, max lead 10227 B
+  (~116 ms); Manager.playTone 200 ms -> 18432 B; Nokia Sound(440,300) -> 26624 B. Version 0.1.9 uploaded to
+  DEV only; stable still v0.1.7-dev.7 - the player decides when to promote.

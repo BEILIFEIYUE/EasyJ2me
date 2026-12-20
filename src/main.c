@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "0.1.8"
+#define EASYJ2ME_VERSION "0.1.9"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -258,8 +258,11 @@ static const char *tr(bool english, const char *zh, const char *en)
 
 static void app_set_toast(App *app, const char *message, Uint32 duration_ms)
 {
+    /* v0.1.9: every toast is shown for two seconds (the callers' duration hint
+     * is ignored). */
+    (void)duration_ms;
     snprintf(app->toast, sizeof(app->toast), "%s", message ? message : "");
-    app->toast_until = SDL_GetTicks() + duration_ms;
+    app->toast_until = SDL_GetTicks() + 2000;
     app->dirty = true;
 }
 
@@ -2070,25 +2073,31 @@ static void app_handle_event(App *app, SDL_Event *event)
 static void audio_callback(void *userdata, Uint8 *stream, int len)
 {
     App *app = (App *)userdata;
-    int got = 0;
-    unsigned char buffer[4096];
-    int want = len > (int)sizeof(buffer) ? (int)sizeof(buffer) : len;
-    if (app->host_started) got = host_read_audio(buffer, want);
-    if (got <= 0) {
-        memset(stream, 0, (size_t)len);
-        return;
-    }
     int volume = app->settings.volume;
-    if (volume >= 100) {
-        memcpy(stream, buffer, (size_t)got);
-    } else {
-        const short *src = (const short *)buffer;
-        short *dst = (short *)stream;
-        int samples = got / 2;
-        for (int i = 0; i < samples; ++i) dst[i] = (short)((int)src[i] * volume / 100);
-        got &= ~1;
+    if (volume < 0) volume = 0;
+    if (volume > 100) volume = 100;
+    int filled = 0;
+    unsigned char buffer[4096];
+    /* v0.1.9: SDL may ask for more than 4096 bytes; keep reading until the whole
+     * callback buffer is filled (or the producer has nothing more yet). */
+    while (filled < len) {
+        int want = len - filled;
+        if (want > (int)sizeof(buffer)) want = (int)sizeof(buffer);
+        int got = app->host_started ? host_read_audio(buffer, want) : 0;
+        if (got <= 0) break;
+        if (volume >= 100) {
+            memcpy(stream + filled, buffer, (size_t)got);
+        } else {
+            const short *src = (const short *)buffer;
+            short *dst = (short *)(stream + filled);
+            int samples = got / 2;
+            for (int i = 0; i < samples; ++i) dst[i] = (short)((int)src[i] * volume / 100);
+            got &= ~1;
+        }
+        filled += got;
+        if (got == 0) break;
     }
-    if (got < len) memset(stream + got, 0, (size_t)(len - got));
+    if (filled < len) memset(stream + filled, 0, (size_t)(len - filled));
 }
 
 static void audio_open(App *app)
@@ -2609,21 +2618,14 @@ static void app_tick_maintenance(App *app)
     if (app->host_started) {
         if (!host_running()) {
             if (app->host_status_ready && app->host_status_ok) {
-                char tail[380];
-                host_log_tail(tail, sizeof(tail));
                 char message[720];
-                /* v0.1.3: a tail that is just Java stack frames ("at ...") is not
-                 * useful on screen; keep the toast clean and copy the log. */
-                bool tail_is_stack = (strncmp(tail, "at ", 3) == 0);
-                if (tail[0] && !tail_is_stack) {
-                    snprintf(message, sizeof(message), "%s：%s",
-                             tr(app->english, "游戏已退出", "The game exited"), tail);
-                } else {
-                    snprintf(message, sizeof(message), "%s",
-                             tr(app->english, "游戏已退出", "The game exited"));
-                }
+                /* v0.1.9: a normal exit only says that the game exited - the
+                 * host.log tail (MIDlet lines, Java stack frames) is never put
+                 * into the toast.  The log is still copied for diagnostics. */
+                snprintf(message, sizeof(message), "%s",
+                         tr(app->english, "游戏已退出", "The game exited"));
                 app_copy_host_log(app);
-                app_finish_game_exit(app, message, tail[0] ? 15000 : 2500);
+                app_finish_game_exit(app, message, 2000);
             } else {
                 char message[720];
                 snprintf(message, sizeof(message), tr(app->english, "%s 意外停止：%s", "%s stopped unexpectedly: %s"),
@@ -2908,8 +2910,12 @@ int main(int argc, char *argv[])
         snprintf(message, sizeof(message), tr(app.english, "未找到内置 Java 运行时：%s", "Bundled Java runtime is missing: %s"), app.runtime_error);
         app_set_toast(&app, message, 12000);
     }
-    /* v0.1.8: no startup toast any more - its dark box covered the wallpaper and
-     * the footer for the first five seconds. Only a missing runtime is shown. */
+    /* v0.1.8: no startup toast on a non-empty library - its dark box covered the
+     * wallpaper and the footer.  v0.1.9: the hint only appears when the merged
+     * library is empty. */
+    if (app.runtime_available && app.programs.count == 0) {
+        app_set_toast(&app, tr(app.english, "将 .jar 游戏放入 EasyJ2me 文件夹后按 A 运行", "Copy .jar games into an EasyJ2me folder, then press A"), 2000);
+    }
 
     const Uint64 startup_present_until = SDL_GetTicks64() + 1200;
     render_scene(&app);
