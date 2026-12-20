@@ -71,6 +71,17 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	{
 		canvas = image.getCanvas();
 		gc = canvas.createGraphics();
+		// v0.1.11: do not antialias J2ME text or use fractional metrics.  The
+		// phone screen is a low-resolution raster: anti-aliased glyph edges turn
+		// grey and blur when the game screen is scaled up (e.g. 320x240 ->
+		// 640x480).  With these off a glyph pixel stays a hard pixel, so the
+		// upscale is the crisp "one pixel becomes four pixels" look.
+		gc.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+		                    java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+		gc.setRenderingHint(java.awt.RenderingHints.KEY_FRACTIONALMETRICS,
+		                    java.awt.RenderingHints.VALUE_FRACTIONALMETRICS_OFF);
+		gc.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+		                    java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
 		platformImage = image;
 
 		platformGraphics = this;

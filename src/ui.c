@@ -1778,7 +1778,11 @@ void ui_draw_scene(J2meUi *ui, const UiScene *scene)
     bool running = scene->logic && scene->logic->screen == APP_SCREEN_RUNNING;
     if (running) {
         render_background(ui);
-        draw_game_screen(ui, scene);
+        /* v0.1.11: before the first real frame arrives (the loading phase of a
+         * game whose LCD is 320x240 while the default preset is 240x320) the
+         * empty 240x320 texture showed as a vertical black box.  Keep drawing
+         * only the wallpaper until a frame has actually been taken. */
+        if (scene->lcd_frame_valid) draw_game_screen(ui, scene);
     } else {
         render_library(ui, scene);
     }

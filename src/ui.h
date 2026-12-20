@@ -90,6 +90,7 @@ typedef struct UiScene {
     void *lcd_texture;            /* SDL_Texture* of the MIDlet LCD */
     int lcd_width;
     int lcd_height;
+    bool lcd_frame_valid;         /* v0.1.11: only draw the game screen once a real frame exists */
     int lcd_scale_w;              /* physical window the layout is computed for */
     int lcd_scale_h;
     int lcd_angle;

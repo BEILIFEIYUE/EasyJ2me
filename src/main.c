@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "0.1.10"
+#define EASYJ2ME_VERSION "0.1.11"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -129,6 +129,7 @@ typedef struct App {
     int lcd_width;
     int lcd_height;
     bool frame_dirty;
+    bool lcd_frame_valid;          /* v0.1.11: a real frame has arrived for this game */
 
     bool source_down[MAP_SOURCE_COUNT];
     int source_key[MAP_SOURCE_COUNT];
@@ -1114,6 +1115,7 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     app->lcd_width = paths.lcd_width;
     app->lcd_height = paths.lcd_height;
     app->frame_dirty = true;
+    app->lcd_frame_valid = false;
     return true;
 }
 
@@ -1135,6 +1137,7 @@ static void app_finish_game_exit(App *app, const char *toast, Uint32 toast_ms)
     app->lcd_width = settings_screen_width(app->settings.screen_size);
     app->lcd_height = settings_screen_height(app->settings.screen_size);
     app->frame_dirty = false;
+    app->lcd_frame_valid = false;
     app->dirty = true;
     if (toast && *toast) app_set_toast(app, toast, toast_ms);
 }
@@ -1179,6 +1182,7 @@ static void app_take_frame(App *app)
         app->lcd_width = w > 0 ? w : HOST_LCD_WIDTH;
         app->lcd_height = h > 0 ? h : HOST_LCD_HEIGHT;
         app->frame_dirty = true;
+        app->lcd_frame_valid = true;
         app->dirty = true;
     }
 }
@@ -2167,6 +2171,7 @@ static void render_scene(App *app)
     scene.lcd_texture = app->lcd_texture;
     scene.lcd_width = app->lcd_width;
     scene.lcd_height = app->lcd_height;
+    scene.lcd_frame_valid = app->lcd_frame_valid;
     scene.lcd_scale_w = ui->width;
     scene.lcd_scale_h = ui->height;
     scene.lcd_angle = view.angle;

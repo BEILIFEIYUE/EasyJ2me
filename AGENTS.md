@@ -411,3 +411,16 @@ first release; do not promote to stable without the player's approval.  Never co
   half_w*2, half_h*2, color_rgba(2,5,10,255)) painting a black backdrop 6 px bigger than the 240x320 LCD
   (spans the full height). Removed it - the full app wallpaper now shows around the game screen. Version
   0.1.10, screenshot-5-game.png recaptured. Uploaded to DEV only; stable still v0.1.7-dev.7.
+
+- v0.1.11: (1) the remaining black area only appeared for a moment when starting a 320x240 game while the
+  default Settings screen_size is 240x320: app->lcd_width/lcd_height (and the zeroed 240x320 lcd_texture)
+  stayed from the preset until the first frame arrived, so a vertical black box was drawn. Added
+  App.lcd_frame_valid / UiScene.lcd_frame_valid: host_launch clears it, app_take_frame sets it after a real
+  host_take_frame(), app_finish_game_exit clears it; ui_draw_scene only calls draw_game_screen() when
+  scene->lcd_frame_valid (only render_background during loading -> wallpaper, no box).
+  (2) blurry J2ME text when the LCD is scaled (e.g. 320x240 -> 640x480): PlatformGraphics (api copy) constructor
+  now sets RenderingHints KEY_TEXT_ANTIALIASING=VALUE_TEXT_ANTIALIAS_OFF,
+  KEY_FRACTIONALMETRICS=VALUE_FRACTIONALMETRICS_OFF, KEY_INTERPOLATION=VALUE_INTERPOLATION_NEAREST_NEIGHBOR
+  on the canvas Graphics2D, so glyphs are hard pixels and integer upscaling is the crisp 1px->4px look
+  (SDL texture filtering was already SDL_HINT_RENDER_SCALE_QUALITY=0/nearest). Version 0.1.11 uploaded to DEV
+  only; stable still v0.1.7-dev.7.
