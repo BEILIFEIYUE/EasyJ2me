@@ -461,3 +461,28 @@ first release; do not promote to stable without the player's approval.  Never co
   uploaded to DEV only; stable remains 0.2.0-dev.13. Not yet smoke-tested on the real handheld - if first
   launch after the update fails with the bundle error, check that aarch64 unpack200 runs on the device and
   that /bin/sh supports the ${f%.pack.gz} parameter expansion.
+
+- v0.2.2 (audio: buzz/harsh noise in some games). Root causes found in src/java/org/recompile/mobile/PlatformPlayer.java:
+  (1) MidiFile.load() tested `status == 0x80 || status == 0x90 || status == 0xB0`, comparing the FULL status
+  byte (incl. channel nibble); only channel 0 (1-based channel 1) notes were parsed. Notes/CC on channels
+  0x91..0x9F were handled by the `else p += 1` fallback (2 data bytes expected), which desynchronised the whole
+  rest of the track - multi-channel game music became a buzzy noise / hum. Fixed to test `type` (status & 0xF0).
+  (2) MIDI channel 9 (percussion) was rendered as sin(phase*1.7) tonal 'drums'. Now drives one-shot drum voices:
+  new MidiFile arrays vEnv (age sec), vDecay (per-sample amplitude decay), vNoise (xorshift state), drumSample()
+  maps GM notes (35/36 kick, 38/40 snare, 42/44 hat, 46 open hat, 41/43/45/47/48/50 toms, 49/52/55/57/59
+  cymbals, 37/39/51/53, default), noteOn sets amplitude vel^2*chvol*typeAmp, decay ~exp(-1/(tau*SR)), a sine
+  phase for tone-based drums; percussion note-offs do not end a drum hit (it decays). Same-note channel-9
+  retriggers reuse the voice. Melodic noteOn now resets vGain=0 (clean attack) and still vTarget=vel^2*vol*0.13.
+  (3) wavPlayer treated WAVE format 7 (mu-law) as 8-bit PCM -> G.711 WAVs were full-scale noise (raw rms 0.709).
+  Now formats 6/7 are decoded with decodeALaw()/decodeMuLaw() to 16-bit (8-bit, interleaved channels); format 1
+  is still PCM, other formats remain silent. Downsampling (rate > 22050) now uses a box average over the source
+  interval instead of the old linear extrapolation (which aliased 44.1k WAVs into harsh highs).
+  (4) tonePlayer: binary data (non-printable ASCII or no ':') is rejected -> text="" -> silent. Games pass
+  binary ringtone/AMR bytes to Nokia Sound(FORMAT_TONE) and our text tone-seq parser would turn them into
+  random notes; removed the '{0,100}' placeholder note so an empty sequence returns -1 (no endless zero-fill).
+  Verified with build/auditex AudioAudit (reflection renders PlatformPlayer.player): before the parser fix all
+  game MIDIs peaked ~0.05 and had only 1 event in a synthetic drum MIDI; after: 12 sampled MIDIs peak
+  0.137-0.454, rms 0.03-0.08, 0 saturated words; mu-law WAV rms 0.052 (was 0.709 raw PCM); 44.1k WAV decodes
+  fine. AudioHarness still: feedback 442368B/maxLead ~10231B, playTone 18432B, Nokia Sound 26624B.
+  Version 0.2.2 uploaded to DEV only; stable remains 0.2.0-dev.13. Still not supported (silent): MP3/AMR/AAC
+  and WAV formats other than PCM/ALAW/MULAW (e.g. 0x55 MP3-in-WAV, 17 ADPCM).

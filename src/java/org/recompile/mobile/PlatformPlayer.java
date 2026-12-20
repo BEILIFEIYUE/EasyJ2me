@@ -263,7 +263,7 @@ public class PlatformPlayer implements Player
 
 	private class tonePlayer extends audioplayer
 	{
-		private final String text;
+		private String text;
 		private final ArrayList<int[]> notes = new ArrayList<int[]>(); // {freqMhz, durationMs}
 		private int noteIndex = 0;
 		private double noteSamplesLeft = 0;
@@ -276,6 +276,20 @@ public class PlatformPlayer implements Player
 		public tonePlayer(InputStream stream)
 		{
 			text = new String(readAll(stream));
+			/* v0.2.2: some games hand binary ringtone/AMR data to the tone
+			 * sequence parser.  Decoding those bytes as text produced random
+			 * "notes" (a nasty hum).  Only accept a plain printable-ASCII
+			 * sequence with at least one note:duration entry. */
+			for (int i = 0; i < text.length(); i++)
+			{
+				char c = text.charAt(i);
+				if (!(c == '\n' || c == '\r' || c == '\t' || (c >= 0x20 && c <= 0x7E)))
+				{
+					text = "";
+					break;
+				}
+			}
+			if (text.indexOf(':') < 0) text = "";
 			parse();
 		}
 
@@ -313,7 +327,6 @@ public class PlatformPlayer implements Player
 				notes.add(new int[]{ freqMhz, Math.max(0, Math.min(30000, duration)) });
 				i = end + 1;
 			}
-			if (notes.isEmpty()) notes.add(new int[]{ 0, 100 });
 		}
 
 		private float noteFrequency(String name)
@@ -344,6 +357,7 @@ public class PlatformPlayer implements Player
 		public int render(float[] out, int frames)
 		{
 			if (!running) return -1;
+			if (notes.isEmpty()) { running = false; return -1; }
 			int done = 0;
 			float gain = 0.20f * (toneVolume / 100.0f);
 			for (int i = 0; i < frames; i++)
@@ -382,6 +396,7 @@ public class PlatformPlayer implements Player
 		private int channels = 1;
 		private int rate = 8000;
 		private int bits = 8;
+		private int law = 0;                 /* v0.2.2: 0=PCM, 6=A-law, 7=mu-law */
 		private volatile boolean running = false;
 		private boolean loops = false;
 		private double positionFrames = 0;
@@ -406,12 +421,28 @@ public class PlatformPlayer implements Player
 					if (channels < 1) channels = 1;
 					if (channels > 2) channels = 2;
 					if (rate < 4000) rate = 8000;
-					if (format != 1 && format != 7) { samples = null; return; }
+					/* v0.2.2: format 7 is mu-law and 6 is A-law, NOT 8-bit PCM.
+					 * Treating mu-law bytes as linear PCM produced full-scale
+					 * harsh noise in games that ship G.711 WAVs. */
+					if (format == 6 || format == 7) law = format;
+					else if (format == 1) law = 0;
+					else { samples = null; return; }
 				}
 				else if (id.equals("data"))
 				{
 					int len = Math.min(size, d.length - body);
 					if (len < 0) len = 0;
+					if (law != 0)
+					{
+						/* 8-bit G.711: one byte per sample (channels interleaved). */
+						samples = new short[len];
+						for (int i = 0; i < len; i++)
+						{
+							int b = d[body + i] & 0xFF;
+							samples[i] = law == 7 ? decodeMuLaw(b) : decodeALaw(b);
+						}
+						return;
+					}
 					int bytesPerSample = bits / 8;
 					if (bytesPerSample < 1) bytesPerSample = 1;
 					int count = len / bytesPerSample;
@@ -428,6 +459,28 @@ public class PlatformPlayer implements Player
 				if (size <= 0) break;
 				p = body + size + (size & 1);
 			}
+		}
+
+		private short decodeMuLaw(int b)
+		{
+			b = ~b & 0xFF;
+			int sign = b & 0x80;
+			int exponent = (b >> 4) & 7;
+			int mantissa = b & 0x0F;
+			int sample = (((mantissa << 3) + 0x84) << exponent) - 0x84;
+			return (short)(sign != 0 ? -sample : sample);
+		}
+
+		private short decodeALaw(int b)
+		{
+			b ^= 0x55;
+			int sign = b & 0x80;
+			int exponent = (b >> 4) & 7;
+			int mantissa = b & 0x0F;
+			int sample;
+			if (exponent == 0) sample = (mantissa << 4) + 8;
+			else sample = ((mantissa << 4) + 0x108) << (exponent - 1);
+			return (short)(sign != 0 ? sample : -sample);
 		}
 
 		public void start() { positionFrames = 0; running = samples != null && samples.length > 0; }
@@ -456,6 +509,33 @@ public class PlatformPlayer implements Player
 				int idx = (int)src;
 				int next = idx + 1 < totalFrames ? idx + 1 : (loops ? 0 : idx);
 				float frac = (float)(src - idx);
+				if (step > 1.0)
+				{
+					/* v0.2.2: proper box-filter downmix for 16k/22k/44.1k WAVs.
+					 * The old linear formula extrapolated past "next" when the
+					 * source was consumed faster than the output, which aliased
+					 * high-rate WAVs into harsh high-frequency noise. */
+					double end = src + step;
+					if (end > totalFrames) end = totalFrames;
+					int last = (int)Math.floor(end - 1e-9);
+					if (last < idx) last = idx;
+					float l = 0f, r = 0f;
+					int count = 0;
+					for (int k = idx; k <= last && k < totalFrames; k++)
+					{
+						if (channels == 1) { l += samples[k] / 32768.0f; }
+						else { l += samples[k * 2] / 32768.0f; r += samples[k * 2 + 1] / 32768.0f; }
+						count++;
+					}
+					if (count > 0)
+					{
+						out[i * 2] += l / count;
+						out[i * 2 + 1] += (channels == 1 ? l : r) / count;
+					}
+					positionFrames += 1.0;
+					done++;
+					continue;
+				}
 				if (channels == 1)
 				{
 					float a = samples[idx] / 32768.0f;
@@ -730,6 +810,13 @@ public class PlatformPlayer implements Player
 		private final float[] vGain = new float[MAX_VOICES];
 		private final float[] vTarget = new float[MAX_VOICES];
 		private final int[] vAge = new int[MAX_VOICES];
+		/* v0.2.2: percussion (MIDI channel 10, zero-based 9) is a one-shot
+		 * drum voice: vEnv is its age in seconds, vDecay the per-sample
+		 * amplitude decay and vNoise the xorshift noise generator state. */
+		private final float[] vEnv = new float[MAX_VOICES];
+		private final float[] vDecay = new float[MAX_VOICES];
+		private final int[] vNoise = new int[MAX_VOICES];
+		private int noiseSeed = 0x13579BDF;
 		private int ageCounter = 0;
 		private final int[] chProgram = new int[16];
 		private final int[] chVolume = new int[16];
@@ -828,7 +915,13 @@ public class PlatformPlayer implements Player
 							continue;
 						}
 						int type = status & 0xF0;
-						if (status == 0x80 || status == 0x90 || status == 0xB0)
+						/* v0.2.2: compare the event TYPE (status & 0xF0), not the
+						 * full status byte.  `status == 0x90` only matched channel 1
+						 * (zero based channel 0); every note/CC on channels 2-16 was
+						 * skipped by one byte and the rest of the track was parsed as
+						 * garbage.  That is why multi-channel game music (including
+						 * the channel-10 drum track) sounded like a buzzing noise. */
+						if (type == 0x80 || type == 0x90 || type == 0xB0)
 						{
 							if (p + 1 >= end) break;
 							Event e = new Event();
@@ -892,6 +985,9 @@ public class PlatformPlayer implements Player
 			Arrays.fill(vGain, 0f);
 			Arrays.fill(vTarget, 0f);
 			Arrays.fill(vPhase, 0f);
+			Arrays.fill(vEnv, 0f);
+			Arrays.fill(vDecay, 1f);
+			Arrays.fill(vNoise, 0x13579BDF);
 			Arrays.fill(chProgram, 0);
 			Arrays.fill(chVolume, 100);
 			Arrays.fill(chPan, 64);
@@ -919,6 +1015,21 @@ public class PlatformPlayer implements Player
 				for (int v = 0; v < MAX_VOICES; v++)
 				{
 					if (vNote[v] < 0) continue;
+					if (vChannel[v] == 9)
+					{
+						/* v0.2.2: real drum voices instead of the old
+						 * sin(phase * 1.7) tone that turned every drum track
+						 * into a piercing hum. */
+						if (vGain[v] <= 0.00005f) { vNote[v] = -1; continue; }
+						float s = drumSample(v);
+						left += s * vGain[v];
+						right += s * vGain[v];
+						vGain[v] *= vDecay[v];
+						vEnv[v] += 1.0f / SAMPLE_RATE;
+						vPhase[v] += vPhaseInc[v];
+						if (vPhase[v] > 6.2831855f) vPhase[v] -= 6.2831855f;
+						continue;
+					}
 					if (vGain[v] < vTarget[v]) { vGain[v] += 0.0015f; if (vGain[v] > vTarget[v]) vGain[v] = vTarget[v]; }
 					else if (vGain[v] > vTarget[v]) { vGain[v] -= 0.0009f; if (vGain[v] < vTarget[v]) vGain[v] = vTarget[v]; }
 					if (vGain[v] <= 0f && vTarget[v] <= 0f) { vNote[v] = -1; continue; }
@@ -952,6 +1063,31 @@ public class PlatformPlayer implements Player
 			return true;
 		}
 
+		/** v0.2.2: GM percussion note -> drum sample in [-1, 1]. */
+		private float drumSample(int v)
+		{
+			int note = vNote[v];
+			int n = vNoise[v];
+			n ^= n << 13; n ^= n >>> 17; n ^= n << 5;
+			vNoise[v] = n;
+			float noise = (n & 0x7FFFFFFF) / 1073741824.0f - 1.0f;
+			float tone = (float)Math.sin(vPhase[v]);
+			switch (note)
+			{
+				case 35: case 36: return tone;                                   /* bass drum */
+				case 38: case 40: return noise * 0.65f + tone * 0.5f;             /* snare */
+				case 37: return noise * 0.5f + tone * 0.35f;                      /* side stick */
+				case 39: return noise * 0.8f;                                     /* hand clap */
+				case 42: case 44: return noise;                                   /* closed / pedal hat */
+				case 46: return noise;                                            /* open hat */
+				case 41: case 43: case 45: case 47: case 48: case 50: return tone; /* toms */
+				case 49: case 52: case 55: case 57: case 59: return noise * 0.8f;  /* crashes / splash / ride */
+				case 51: case 53: return noise * 0.6f + tone * 0.25f;              /* ride / ride bell */
+				default:
+					return noise * 0.5f + tone * 0.3f;
+			}
+		}
+
 		private void applyEvent(Event e)
 		{
 			int type = e.status & 0xF0;
@@ -972,7 +1108,7 @@ public class PlatformPlayer implements Player
 			int oldest = 0;
 			for (int i = 0; i < MAX_VOICES; i++)
 			{
-				if (vNote[i] == note && vChannel[i] == channel && vTarget[i] > 0f) { slot = i; break; }
+				if (vNote[i] == note && vChannel[i] == channel && (vTarget[i] > 0f || channel == 9)) { slot = i; break; }
 				if (vNote[i] < 0 && slot < 0) slot = i;
 				if (vAge[i] < vAge[oldest]) oldest = i;
 			}
@@ -983,7 +1119,36 @@ public class PlatformPlayer implements Player
 			vPhaseInc[slot] = (float)(2.0 * Math.PI * 440.0 * Math.pow(2.0, (note - 69) / 12.0) / SAMPLE_RATE);
 			float vel = velocity / 127.0f;
 			float vol = chVolume[channel] / 127.0f;
-			vTarget[slot] = vel * vel * vol * 0.13f;
+			if (channel == 9)
+			{
+				float amp; float decay; float freq = 0f;
+				switch (note)
+				{
+					case 35: case 36: amp = 0.22f; decay = 0.12f; freq = note == 35 ? 52f : 60f; break;
+					case 38: case 40: amp = 0.18f; decay = 0.11f; freq = 185f; break;
+					case 37: amp = 0.14f; decay = 0.05f; freq = 700f; break;
+					case 39: amp = 0.16f; decay = 0.08f; break;
+					case 42: case 44: amp = 0.10f; decay = 0.03f; break;
+					case 46: amp = 0.10f; decay = 0.25f; break;
+					case 41: case 43: case 45: case 47: case 48: case 50:
+						amp = 0.18f; decay = 0.22f; freq = 70f + (note - 41) * 8f; break;
+					case 49: case 52: case 55: case 57: case 59: amp = 0.11f; decay = 0.55f; break;
+					case 51: case 53: amp = 0.10f; decay = 0.35f; freq = note == 53 ? 560f : 400f; break;
+					default: amp = 0.12f; decay = 0.08f; freq = 220f; break;
+				}
+				vTarget[slot] = 0f;
+				vGain[slot] = vel * vel * vol * amp;
+				vEnv[slot] = 0f;
+				vDecay[slot] = (float)Math.exp(-1.0 / (decay * SAMPLE_RATE));
+				if (freq > 0f) { vPhaseInc[slot] = (float)(2.0 * Math.PI * freq / SAMPLE_RATE); vPhase[slot] = 1.5707964f; }
+				noiseSeed = noiseSeed * 1664525 + 1013904223;
+				vNoise[slot] = (noiseSeed ^ (note * 7919)) | 0x20000001;
+			}
+			else
+			{
+				vGain[slot] = 0f;
+				vTarget[slot] = vel * vel * vol * 0.13f;
+			}
 			vAge[slot] = ageCounter++;
 		}
 
