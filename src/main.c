@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "0.1.7"
+#define EASYJ2ME_VERSION "0.1.8"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -158,6 +158,7 @@ typedef struct App {
 static const Settings *app_cur_settings(const App *app);
 static void app_end_active_profile(App *app);
 static void profile_save(App *app);
+static void app_tick_maintenance(App *app);
 
 static App *g_app = NULL;
 
@@ -2025,8 +2026,18 @@ static void app_handle_event(App *app, SDL_Event *event)
             else if (event->caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) app->left_ax_y = event->caxis.value;
             else if (event->caxis.axis == SDL_CONTROLLER_AXIS_RIGHTX) app->right_ax_x = event->caxis.value;
             else if (event->caxis.axis == SDL_CONTROLLER_AXIS_RIGHTY) app->right_ax_y = event->caxis.value;
-            else if (event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) app_send_source(app, PAD_L2, event->caxis.value > 12000);
-            else if (event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) app_send_source(app, PAD_R2, event->caxis.value > 12000);
+            else if (event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ||
+                     event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+                /* v0.1.8: the handheld reports L2/R2 as analog trigger axes.
+                 * In the library (and its menus) they are logical pad buttons so
+                 * app_handle_pad can switch tabs; in a game they stay game keys. */
+                int trig_pad = event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? PAD_L2 : PAD_R2;
+                bool trig_down = event->caxis.value > 12000;
+                if (app->logic.screen == APP_SCREEN_LIBRARY)
+                    app_handle_pad(app, trig_pad, trig_down);
+                else
+                    app_send_source(app, trig_pad, trig_down);
+            }
             if (app->logic.screen != APP_SCREEN_RUNNING || app->logic.overlay != OVERLAY_NONE) {
                 app->left_sector = -1;
                 app->right_sector = -1;
@@ -2380,6 +2391,25 @@ static void prepare_capture_scenario(App *app)
             app->logic.program_focus = 0;
             app_start_program(app, 0);
         }
+    } else if (strcmp(scenario, "trigger") == 0) {
+        /* verify the trigger axis events reach the library tab logic (v0.1.8) */
+        SDL_Event ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.type = SDL_CONTROLLERAXISMOTION;
+        ev.caxis.axis = SDL_CONTROLLER_AXIS_TRIGGERLEFT;
+        ev.caxis.value = 20000;
+        app_handle_event(app, &ev);
+        ev.caxis.value = 0;
+        app_handle_event(app, &ev);
+    } else if (strcmp(scenario, "repeat") == 0) {
+        /* verify the held-direction repeat tick (v0.1.8) */
+        app_handle_pad(app, PAD_DPAD_DOWN, true);
+        Uint64 until = SDL_GetTicks64() + 1600;
+        while (SDL_GetTicks64() < until) {
+            easy_sleep_ms(10);
+            app_tick_maintenance(app);
+        }
+        app_handle_pad(app, PAD_DPAD_DOWN, false);
     } else if (strcmp(scenario, "librarynav") == 0) {
         for (int i = 0; i < 6; ++i) {
             app_handle_pad(app, PAD_DPAD_DOWN, true); app_handle_pad(app, PAD_DPAD_DOWN, false);
@@ -2877,9 +2907,9 @@ int main(int argc, char *argv[])
         char message[700];
         snprintf(message, sizeof(message), tr(app.english, "未找到内置 Java 运行时：%s", "Bundled Java runtime is missing: %s"), app.runtime_error);
         app_set_toast(&app, message, 12000);
-    } else {
-        app_set_toast(&app, tr(app.english, "将 .jar 游戏放入 EasyJ2me 文件夹后按 A 运行", "Copy .jar games into an EasyJ2me folder, then press A"), 5000);
     }
+    /* v0.1.8: no startup toast any more - its dark box covered the wallpaper and
+     * the footer for the first five seconds. Only a missing runtime is shown. */
 
     const Uint64 startup_present_until = SDL_GetTicks64() + 1200;
     render_scene(&app);
@@ -2934,6 +2964,13 @@ int main(int argc, char *argv[])
         }
         const bool startup_present = SDL_GetTicks64() < startup_present_until;
         if (startup_present && (wait_ms < 0 || wait_ms > 16)) wait_ms = 16;
+        /* v0.1.8: while a library direction is held the event loop must wake up
+         * regularly, otherwise SDL_WaitEventTimeout(-1) sleeps until the next
+         * input and app_library_repeat_tick() never gets to repeat. */
+        if (app.logic.screen == APP_SCREEN_LIBRARY && app.logic.overlay == OVERLAY_NONE &&
+            (app.logic.pad_down[PAD_DPAD_UP] || app.logic.pad_down[PAD_DPAD_DOWN])) {
+            if (wait_ms < 0 || wait_ms > 20) wait_ms = 20;
+        }
         SDL_Event event;
         int got = SDL_WaitEventTimeout(&event, wait_ms);
         if (got) {

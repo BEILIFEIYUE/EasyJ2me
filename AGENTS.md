@@ -376,3 +376,14 @@ first release; do not promote to stable without the player's approval.  Never co
   (3) public texts rewritten: gizlet.toml description(s), store/about.*.md, README intro, UI About lines -
   basic feature list and the three game folders only. Capture scenarios tabfav/tabhis/librarynav added;
   'about' scenario now goes 3 rows down. v0.1.7 = 152 unit checks.
+
+- v0.1.8: fixes after v0.1.7 feedback. (a) L2/R2 were dead in the library: on the handheld the triggers arrive as
+  SDL_CONTROLLERAXISMOTION trigger axes and the handler sent them straight to app_send_source(), which returns
+  while no host is running. SDL_CONTROLLERAXIS trigger events now go through app_handle_pad(app, PAD_L2/R2,
+  value>12000) when logic.screen==APP_SCREEN_LIBRARY (tab switching etc) and stay app_send_source in a game.
+  (b) held D-pad did not repeat: the idle library loop sat in SDL_WaitEventTimeout(-1), so
+  app_library_repeat_tick() never ran. When screen==LIBRARY && overlay==NONE && pad_down[UP/DOWN], wait_ms is
+  now clamped to <=20 ms. Verified with capture scenarios 'trigger' (a synthetic SDL_CONTROLLERAXISMOTION on
+  TRIGGERLEFT switches to 历史) and 'repeat' (hold DOWN 1.6 s: focus goes 1..11 and wraps; intervals 150->30 ms
+  over 3 s). (c) startup toast removed (the 5 s dark box over the wallpaper/footer); only the missing-runtime
+  toast remains. Version 0.1.8. Uploaded to DEV channel only - the player decides when to promote to stable.
