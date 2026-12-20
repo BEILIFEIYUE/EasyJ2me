@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "0.2.0"
+#define EASYJ2ME_VERSION "0.2.1"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -672,7 +672,7 @@ static void app_refresh_programs(App *app, bool keep_focus)
 /* The bundled Java 8 runtime travels in runtime/jre.tar.gz inside the .gzl.
  * On first launch it is unpacked into <save_dir>/jre, so the app always runs
  * on its own Java 8 and never needs a system JVM. */
-#define BUNDLE_MARKER ".easyj2me-jre8-v3"
+#define BUNDLE_MARKER ".easyj2me-jre8-v4"
 
 /* True when the file can be opened for reading (no extension assumptions). */
 static bool file_readable(const char *path)
@@ -688,6 +688,29 @@ static int run_quiet(const char *command)
 {
     return system(command);
 }
+
+#ifndef _WIN32
+/* v0.2.1: the bundled JRE ships its jars Pack200-compressed
+ * (lib/rt.jar.pack.gz etc., roughly 21 MB smaller).  After the tar extraction
+ * run the JDK8 unpack200 that is part of the same JRE: it turns every
+ * *.pack.gz back into a normal *.jar, then the pack files are removed.  An
+ * unpack failure must not leave a half-ready runtime - the caller shows the
+ * bundle error and the next launch retries the extraction (marker v4 is only
+ * written after this succeeded). */
+static bool unpack_packed_runtime(const char *jre_dir)
+{
+    char cmd[MAX_PATH_LEN * 2];
+    snprintf(cmd, sizeof(cmd),
+             "cd \"%s\" && chmod 755 ./bin/unpack200 >/dev/null 2>&1; "
+             "for f in lib/*.pack.gz lib/ext/*.pack.gz; do "
+             "[ -f \"$f\" ] || continue; "
+             "./bin/unpack200 \"$f\" \"${f%%.pack.gz}\" >/dev/null 2>&1 || exit 1; "
+             "rm -f \"$f\"; "
+             "done",
+             jre_dir);
+    return run_quiet(cmd) == 0;
+}
+#endif
 
 /* Unpacks runtime/jre.tar.gz; returns true once bin/java exists. */
 static bool extract_bundled_runtime(App *app)
@@ -730,6 +753,12 @@ static bool extract_bundled_runtime(App *app)
     #endif
         if (have_cwd) easy_chdir(old_cwd);
     }
+#ifndef _WIN32
+    if (!unpack_packed_runtime(jre_dir)) {
+        app->bundle_error_kind = 2;
+        return false;
+    }
+#endif
     if (!easy_java_exe_path(jre_dir, java_path, sizeof(java_path)) && !file_readable(java_path)) {
         app->bundle_error_kind = 2;
             return false;

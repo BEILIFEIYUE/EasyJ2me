@@ -443,3 +443,21 @@ first release; do not promote to stable without the player's approval.  Never co
   describeFailure lastError toast hook, and the capture-only scenarios trigger/repeat/librarynav/tabfav/
   tabhis. All behaviour stays (SMS simulation, rms mkdirs/fallback, error text without stack frames).
   EASYJ2ME_VERSION + gizlet.toml = 0.2.0. Promoted to STABLE as the 0.2.0 official release.
+
+- v0.2.1 (size): .gzl shrank from 49,015,758 to 25,248,728 bytes (-48.5%); runtime/jre.tar.gz from 42,207,256
+  to 18,362,986. scripts/dev.py build_jre_archive(): every JRE jar under lib/** is converted with JDK8 pack200
+  (--effort=9 --segment-limit=-1) to <name>.jar.pack.gz (15 jars). JRE_PRUNE_FILES/prefixes drop 39 unused
+  pieces: nashorn, jfr, jdwp/dt_socket/hprof/java_crw_demo/instrument/management natives, splashscreen,
+  X11 libawt_xawt/jawt/npt, libjsound*, j2pkcs11/jaccess/j2pcsc/j2gss/jaas_unix/zipfs/sctp, bin tools
+  except unpack200, lib/management, blacklisted.certs. libjvm.so is stripped with `zig objcopy --strip-all`
+  (16.80 -> 13.94 MB). Kept: pack200's unpack200 + libunpack.so, libawt_headless, lcms, freetype,
+  mlib_image, charsets (GBK), cacerts, jsse/sunec/sunjce_provider etc.
+  src/main.c BUNDLE_MARKER is now .easyj2me-jre8-v4. New POSIX helper unpack_packed_runtime() runs right after
+  the tar extraction in extract_bundled_runtime(): chmod 755 ./bin/unpack200, then for f in lib/*.pack.gz
+  lib/ext/*.pack.gz -> ./bin/unpack200 "$f" "${f%.pack.gz}" (rm the pack file on success, exit 1 on
+  failure -> bundle_error_kind=2; marker v4 is only written after it worked so the next launch re-extracts).
+  Verified by extracting the new tar on Windows and running unpack200 on all 15 pack files (rt.jar 20010
+  entries restored, key natives present). Packaging now takes ~140 s because of pack200. Version 0.2.1,
+  uploaded to DEV only; stable remains 0.2.0-dev.13. Not yet smoke-tested on the real handheld - if first
+  launch after the update fails with the bundle error, check that aarch64 unpack200 runs on the device and
+  that /bin/sh supports the ${f%.pack.gz} parameter expansion.

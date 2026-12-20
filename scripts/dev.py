@@ -323,32 +323,108 @@ def find_base_runtime() -> Path | None:
     return None
 
 
+# v0.2.1: size optimisation of the bundled runtime -------------------------
+# The JRE is 86% of the .gzl.  Three safe reductions, all done at packaging
+# time (nothing changes for the running JVM):
+#  * every lib/**/*.jar is shipped as *.jar.pack.gz (JDK 8 Pack200, roughly
+#    3x smaller than deflate); the app's first-launch extraction runs the
+#    bundled unpack200 to turn them back into regular jars;
+#  * JRE parts never used by EasyJ2me (headless MIDlet host: no X11, no debug
+#    agents, no Nashorn JFR, ...) are left out;
+#  * libjvm.so's symbol table / strings are stripped (the VM does not need them).
+JRE_PRUNE_PREFIXES = (
+    "lib/jfr/", "lib/management/",
+)
+JRE_PRUNE_FILES = (
+    "lib/ext/nashorn.jar", "lib/jfr.jar", "bin/jfr",
+    "lib/aarch64/libjdwp.so", "lib/aarch64/libdt_socket.so", "lib/aarch64/libhprof.so",
+    "lib/aarch64/libjava_crw_demo.so", "lib/aarch64/libinstrument.so", "lib/aarch64/libmanagement.so",
+    "lib/aarch64/libsplashscreen.so", "lib/aarch64/libawt_xawt.so", "lib/aarch64/libjawt.so",
+    "lib/aarch64/libnpt.so", "lib/aarch64/libjsound.so", "lib/aarch64/libjsoundalsa.so",
+    "lib/aarch64/libj2pkcs11.so", "lib/ext/jaccess.jar", "lib/aarch64/libj2pcsc.so",
+    "lib/aarch64/libj2gss.so", "lib/aarch64/libjaas_unix.so", "lib/ext/zipfs.jar",
+    "lib/aarch64/libsctp.so", "lib/management-agent.jar",
+    "bin/tnameserv", "bin/orbd", "bin/keytool", "bin/policytool", "bin/rmiregistry",
+    "bin/servertool", "bin/jjs", "bin/rmid", "bin/pack200",
+    "lib/security/blacklisted.certs",
+)
+
+
+def _jre_pruned(rel: str) -> bool:
+    return rel in JRE_PRUNE_FILES or any(rel.startswith(p) for p in JRE_PRUNE_PREFIXES)
+
+
+def find_jdk_tool(name: str) -> Path:
+    """Finds pack200/unpack200 in the JDK 8 used for javac."""
+    jdk = find_jdk()
+    for filename in (name + ".exe", name):
+        candidate = jdk / "bin" / filename
+        if candidate.is_file():
+            return candidate
+    which = shutil.which(name)
+    if which:
+        return Path(which)
+    raise SystemExit(f"JDK 8 tool {name} was not found; a JDK 8 installation is required for packaging")
+
+
 def build_jre_archive(jre: Path, output: Path) -> None:
-    """Writes a reproducible gzip tar holding the JRE tree under jre/."""
+    """Writes a reproducible gzip tar holding the Pack200-optimised JRE under jre/."""
     import tarfile
 
+    pack200 = find_jdk_tool("pack200")
+    zig = find_zig()
+    work = BUILD / "_jre_pack"
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
     wanted = [jre / "bin", jre / "lib", jre / "release", jre / "LICENSE",
               jre / "ASSEMBLY_EXCEPTION", jre / "THIRD_PARTY_README"]
-    with tarfile.open(output, "w:gz", compresslevel=6) as archive:
+    packed = pruned = stripped = 0
+    with tarfile.open(output, "w:gz", compresslevel=9) as archive:
         for item in wanted:
             if not item.exists():
                 continue
             for path in sorted([item, *item.rglob("*")]):
-                rel = "jre/" + path.relative_to(jre).as_posix()
-                info = archive.gettarinfo(str(path), arcname=rel)
-                info.uid = 0
-                info.gid = 0
-                info.uname = "root"
-                info.gname = "root"
-                info.mtime = 1700000000
+                rel = path.relative_to(jre).as_posix()
+                if path.is_file() and _jre_pruned(rel):
+                    pruned += 1
+                    continue
                 if path.is_file():
-                    mode = 0o755 if (path.stat().st_mode & 0o111) or path.name == "java" else 0o644
-                    os.chmod(path, mode)
-                    with path.open("rb") as handle:
+                    mode = 0o755 if (path.stat().st_mode & 0o111) or path.name in ("java", "unpack200") else 0o644
+                    stored = path
+                    arc = rel
+                    if rel.startswith("lib/") and rel.endswith(".jar"):
+                        stored = work / (rel.replace("/", "_") + ".pack.gz")
+                        subprocess.run([str(pack200), "--effort=9", "--segment-limit=-1",
+                                        str(stored), str(path)], check=True)
+                        arc = rel + ".pack.gz"
+                        packed += 1
+                    elif rel == "lib/aarch64/server/libjvm.so":
+                        stored = work / "libjvm.so"
+                        subprocess.run([str(zig), "objcopy", "--strip-all", str(path), str(stored)],
+                                       check=True)
+                        stripped += 1
+                    info = archive.gettarinfo(str(stored), arcname="jre/" + arc)
+                    info.uid = 0
+                    info.gid = 0
+                    info.uname = "root"
+                    info.gname = "root"
+                    info.mtime = 1700000000
+                    info.mode = mode
+                    with stored.open("rb") as handle:
                         archive.addfile(info, handle)
                 else:
+                    info = archive.gettarinfo(str(path), arcname="jre/" + rel)
+                    info.uid = 0
+                    info.gid = 0
+                    info.uname = "root"
+                    info.gname = "root"
+                    info.mtime = 1700000000
+                    info.mode = 0o755
                     archive.addfile(info)
-    print(f"runtime/jre.tar.gz: {output.stat().st_size} bytes (from {jre})")
+    shutil.rmtree(work, ignore_errors=True)
+    print(f"runtime/jre.tar.gz: {output.stat().st_size} bytes (from {jre}; pack200={packed}, "
+          f"pruned={pruned}, stripped={stripped})")
 
 
 def write_checksums(stage: Path) -> None:
