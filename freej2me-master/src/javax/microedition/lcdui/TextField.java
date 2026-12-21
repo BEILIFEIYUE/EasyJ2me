@@ -18,7 +18,7 @@ package javax.microedition.lcdui;
 
 
 
-public class TextField extends Item
+public class TextField extends Item implements TextInput.Host
 {
 	public static final int ANY = 0;
 	public static final int CONSTRAINT_MASK = 0xFFFF;
@@ -39,6 +39,8 @@ public class TextField extends Item
 	private int max;
 	private int constraints;
 	private String mode;
+	/** v0.2.3: owning Form, set when the field is appended to it. */
+	Form owner;
 
 	public TextField(String label, String value, int maxSize, int Constraints)
 	{
@@ -53,7 +55,7 @@ public class TextField extends Item
 		text = text.substring(0, offset) + text.substring(offset+length);
 	}
 
-	public int getCaretPosition() { return 0; }
+	public int getCaretPosition() { return text.length(); }
 
 	public int getChars(char[] data)
 	{
@@ -105,4 +107,10 @@ public class TextField extends Item
 
 	public int size() { return text.length(); }
 
+	/* v0.2.3: TextInput.Host - the on-screen editor edits this field. */
+	public String imeGetText() { return text; }
+	public void imeSetText(String value) { text = value == null ? "" : value; }
+	public int imeGetMaxSize() { return max; }
+	public int imeGetConstraints() { return constraints; }
+	public void imeDone() { if (owner != null) owner.finishFieldEdit(this); }
 }

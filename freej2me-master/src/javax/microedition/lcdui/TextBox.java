@@ -16,9 +16,11 @@
 */
 package javax.microedition.lcdui;
 
+import org.recompile.mobile.Mobile;
+import org.recompile.mobile.PlatformGraphics;
+import org.recompile.mobile.PlatformImage;
 
-
-public class TextBox extends Screen
+public class TextBox extends Screen implements TextInput.Host
 {
 
 	private String title;
@@ -27,22 +29,68 @@ public class TextBox extends Screen
 	private int constraints;
 	private String mode;
 	private Ticker ticker;
+	private TextInput input;
 
 
 	public TextBox(String Title, String value, int maxSize, int Constraints)
 	{
 		title = Title;
-		text = value;
+		text = value == null ? "" : value;
 		max = maxSize;
 		constraints = Constraints;
+	}
+
+	private void ensureImage()
+	{
+		if (platformImage == null) platformImage = new PlatformImage(width, height);
+		if (input == null) input = new TextInput(this, width, height);
+	}
+
+	/* v0.2.3: original FreeJ2ME left TextBox completely unimplemented: it had
+	 * no platformImage, no render() and no keyPressed at all, so Display.setCurrent
+	 * threw a NullPointerException and a game asking for text hung.  Draw the
+	 * screen with the shared on-screen text editor instead. */
+	protected void render()
+	{
+		ensureImage();
+		if (listCommands)
+		{
+			renderCommands();
+			return;
+		}
+		input.paint(platformImage.getGraphics(), title);
+		if (getDisplay() != null && getDisplay().getCurrent() == this)
+			Mobile.getPlatform().repaint(platformImage, 0, 0, width, height);
+	}
+
+	public void notifySetCurrent()
+	{
+		ensureImage();
+		render();
+	}
+
+	public void keyPressed(int key)
+	{
+		ensureImage();
+		if (listCommands)
+		{
+			keyPressedCommands(key);
+			return;
+		}
+		/* Left/right soft keys trigger the game's Commands (e.g. 确定/取消).
+		 * This is the raw Nokia code used by the default 通用 phone setting. */
+		if (key == Mobile.NOKIA_SOFT1) { doLeftCommand(); render(); return; }
+		if (key == Mobile.NOKIA_SOFT2) { doRightCommand(); render(); return; }
+		if (input.keyPressed(key)) render();
 	}
 
 	public void delete(int offset, int length)
 	{
 		text = text.substring(0, offset) + text.substring(offset+length);
+		if (platformImage != null) render();
 	}
 
-	public int getCaretPosition() { return 0; }
+	public int getCaretPosition() { return text.length(); }
 
 	public int getChars(char[] data)
 	{
@@ -66,6 +114,7 @@ public class TextBox extends Screen
 		out.append(data, offset, length);
 		out.append(text.substring(position));
 		text = out.toString();
+		if (platformImage != null) render();
 	}
 
 	public void insert(String src, int position)
@@ -75,6 +124,7 @@ public class TextBox extends Screen
 		out.append(src);
 		out.append(text.substring(position));
 		text = out.toString();
+		if (platformImage != null) render();
 	}
 
 	public void setChars(char[] data, int offset, int length)
@@ -82,20 +132,30 @@ public class TextBox extends Screen
 		StringBuilder out = new StringBuilder();
 		out.append(data, offset, length);
 		text = out.toString();
+		if (platformImage != null) render();
 	}
 
-	public void setConstraints(int Constraints) { constraints = Constraints;  }
+	public void setConstraints(int Constraints) { constraints = Constraints; }
 
 	public void setInitialInputMode(String characterSubset) { mode = characterSubset; }
 
 	public int setMaxSize(int maxSize) { max = maxSize; return max; }
 
-	public void setString(String value) { text = value; }
+	public void setString(String value) { text = value == null ? "" : value; if (platformImage != null) render(); }
+
+	public void setTitle(String s) { title = s; if (platformImage != null) render(); }
 
 	public void setTicker(Ticker tick) { ticker = tick; }
 
-	public void setTitle(String s) { title = s; }
-
 	public int size() { return text.length(); }
 
- }
+	/* TextInput.Host (used by the on-screen editor) */
+	public String imeGetText() { return text; }
+	public void imeSetText(String value) { text = value == null ? "" : value; }
+	public int imeGetMaxSize() { return max; }
+	public int imeGetConstraints() { return constraints; }
+	public void imeDone()
+	{
+		if (commands.size() > 0) doDefaultCommand();
+	}
+}

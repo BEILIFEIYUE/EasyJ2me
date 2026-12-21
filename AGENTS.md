@@ -486,3 +486,33 @@ first release; do not promote to stable without the player's approval.  Never co
   fine. AudioHarness still: feedback 442368B/maxLead ~10231B, playTone 18432B, Nokia Sound 26624B.
   Version 0.2.2 uploaded to DEV only; stable remains 0.2.0-dev.13. Still not supported (silent): MP3/AMR/AAC
   and WAV formats other than PCM/ALAW/MULAW (e.g. 0x55 MP3-in-WAV, 17 ADPCM).
+
+- v0.2.3 (Text Input + Chinese IME): FreeJ2ME's TextBox was data-only (no platformImage/render/keyPressed, so
+  Display.setCurrent(TextBox) threw NPE and text screens hung), TextField had no editing and Form never drew
+  its value. New freej2me-master/src/javax/microedition/lcdui/TextInput.java is an on-screen keyboard drawn
+  directly into the emulated LCD with the game's own small font. Controller map (via game actions, so it is
+  independent of the J2ME key codes): D-pad moves, FIRE (default physical B/B=OK) presses, GAME_A (default L1 =
+  KEY_NUM1) opens the candidate list, GAME_B (R1 = KEY_NUM3) backspace, GAME_C (L2 = KEY_NUM7) toggles
+  中文拼音/英文, GAME_D (R2 = KEY_NUM9) 完成 = host.imeDone(); in TextBox that runs doDefaultCommand(), in a Form
+  field it closes the editor, calls ItemStateListener.itemStateChanged if the text changed and re-renders.
+  Alphanumeric keyboard (a-z + 中/英 退格 选字 完成 符号 空格), symbol page (digits/punctuation), numeric layouts
+  for NUMERIC / DECIMAL / PHONENUMBER constraints; max length enforced, PASSWORD shown as '*'.
+  Pinyin: typing a-z builds a syllable, PinyinTable.lookup (generated PinyinTable.java, 419 toneless syllables /
+  27305 char readings, 88 KB source) shows frequency-ordered candidates (3500 common chars list from
+  github elephantnose/characters, readings from pypinyin 0.56); candidate list is paged 6 columns x N rows by
+  D-pad, FIRE commits.  Space with a compose string picks candidate 0 (or inserts the raw letters when no
+  reading); no phrase input, single characters only. No candidates => '无匹配，空格确认字母'.
+  TextBox.java: implements TextInput.Host, notifySetCurrent creates platformImage and renders, keyPressed
+  routes raw -6/-7 Nokia soft keys to doLeftCommand/doRightCommand and game action keys to the IME, setTitle/
+  setString/insert/delete/setChars re-render, getCaretPosition returns text.length().
+  TextField.java: implements TextInput.Host + package Form owner. Form.java: activeField/activeInput state,
+  FIRE on a TextField opens the editor, font-metric Form renderItems() draws label+value (password masked) and
+  currentItem selection, finishFieldEdit() notifies the listener. Form commands work via softkeys both while
+  editing and not. The raw soft-key detection assumes the default 通用/NOKIA/STANDARD phone key codes (-6/-7);
+  SIEMENS/MOTOROLA key mappings are not covered by the editor because the Java side cannot see the phone setting.
+  Test MIDlets (build/ime_test/*.jar): TextBox ANY: type pinyin ni (d,d,r,b,u,r,b) => candidates, GAME_A =
+  KEY_NUM1, FIRE chooses 你, GAME_D runs 确定 -> text '你!' (command appended !); English toggle GAME_C ->
+  'a!' ; FormTest: FIRE on 昵称 opens IME, after 你 + GAME_D Form shows '昵称: 你' and title '已改:你' from
+  itemStateChanged; NumTest NUMERIC shows '11' after two FIREs. Captures in build/packtest_shots/ime*.png,
+  form*.png, num0.png. 152 unit tests pass, check-project 0 errors; gzl 25,408,448 bytes. Version 0.2.3
+  uploaded to DEV only; stable remains 0.2.0-dev.13. (0.2.1 size / 0.2.2 audio were also dev only.)
