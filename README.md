@@ -30,9 +30,9 @@ corners; `scripts/icon_design.py` is the old fallback when no `store/icon.png` e
 | Part | Location | Notes |
 | --- | --- | --- |
 | Native front end (C11 + SDL2) | `src/main.c`, `src/ui.c`, `src/host.c`, `src/settings.c`, `src/logic.c`, `src/layout.c`, `src/utf8.c` | Gamepad-first library, menus, display scaling, audio output and the host lifecycle. |
-| FreeJ2ME core (Java 8) | `freej2me-master/src` (upstream), `api/` (vendored copy of the MIDP/CLDC/Nokia/ASM classes) | The MIDlet runtime. `src/java/` holds the four classes EasyJ2me overrides. |
+| FreeJ2ME core (Java 8) | `freej2me-master/src`, `api/` (MIDP/CLDC/Nokia/ASM classes) | The MIDlet runtime. `src/java/` and the EasyJ2me changes in `freej2me-master/` and `api/` are listed in `THIRD_PARTY_NOTICES.md`. |
 | Overrides | `src/java/org/recompile/mobile/MIDletLoader.java`, `PlatformPlayer.java`, `src/java/org/recompile/freej2me/EasyJ2meHost.java`, `src/java/javafx/scene/canvas/WritableImage.java` | See "Porting notes" below. |
-| Bundled Java runtime | `runtime/jre.tar.gz` (full, untrimmed OpenJDK 8 aarch64, 106 MiB unpacked) | Unpacked into the save directory on first launch; the app never needs a system JVM. The complete runtime is bundled because some JARs need parts the old trimmed JRE lacked; `EASYJ2ME_TRIM_JRE=1` builds the trimmed variant instead. |
+| Bundled Java runtime | generated `runtime/jre.tar.gz` (OpenJDK 8 aarch64 JRE, ~106 MiB unpacked; built by `dev.py package`, not stored in this source repo) | Pack200-compressed jars, unpacked into the save directory on first launch; the app never needs a system JVM. The full JRE is bundled because some JARs need parts the old trimmed JRE lacked. |
 | Demo MIDlet | `sample/BeanSaga.java` → `runtime/demo/BeanSaga.jar` | An original endless jumper written for this project; shipped as a legal, playable demo. |
 | Build scripts | `scripts/dev.py`, `scripts/make_frame_png.py`, `scripts/make_art.py`, `scripts/subset_font.py` | Test, build, capture and package. |
 
@@ -96,7 +96,7 @@ sends real arrow keys.  Settings live in `settings.ini` under the profile's save
 ## Build and test on the workstation
 
 ```sh
-scripts/dev.sh test            # 107 pure-C checks + SquashFS round-trip test
+scripts/dev.sh test            # 155 pure-C checks + SquashFS round-trip test
 scripts/dev.sh jars            # rebuild easyj2me-host.jar and j2me-cli.jar
 scripts/dev.sh sample          # rebuild runtime/demo/BeanSaga.jar
 scripts/dev.sh build           # build/preview/easyj2me.exe (Windows preview)
@@ -118,16 +118,20 @@ non-ASCII game file names do not depend on the JVM's filename charset.
 
 ## Verification status
 
-- **Unit tests:** 107 pure-C checks pass (`settings.c`, `layout.c`, `logic.c`).
+- **Unit tests:** 155 pure-C checks pass (`settings.c`, `layout.c`, `logic.c`).
 - **Desktop full-stack test:** the Windows preview launched the bundled demo through the unpacked
   runtime, returned to the library on exit, and produced the Store captures in `store/`.
 - **Packaging:** `check-project.py` reports 0 errors; the `.gzl` carries `bin/easy-j2me`,
-  `runtime/jre.tar.gz` (trimmed OpenJDK 8, 32 MiB), the host jars, the demo JAR, the font subset and
-  licences (42 MiB total).
+  `runtime/jre.tar.gz` (Pack200-compressed OpenJDK 8 JRE, ~18 MB), the host jars, the fonts and
+  licences (about 25.4 MB total since v0.2.1).
 - **Bundled runtime on the desktop:** launched with only `runtime/` beside the binary and no
   `EASYJ2ME_JAVA`, the preview unpacked the JRE on first launch and ran the demo on it.
 - **Real handheld:** the first package is published as a development build; A/B feel, frame pacing,
   sound and per-game compatibility on the physical R36S still need on-device play testing.
+
+At the time of this source import: stable channel `v0.2.3-dev.16`, dev channel `v0.2.4-dev.17`.
+See `AGENTS.md` for the detailed per-version changelog, including the v0.2.1 size reduction,
+v0.2.2 MIDI/WAV audio fixes and v0.2.3–v0.2.4 text input and library X-key changes.
 
 ## Credits and licences
 
@@ -137,6 +141,12 @@ non-ASCII game file names do not depend on the JVM's filename charset.
 - Bundled Java runtime: Eclipse Temurin / OpenJDK 8 aarch64 (GPL-2.0 with the Classpath Exception,
   `licenses/LICENSE`, `licenses/THIRD_PARTY_README`).
 - UI font: GizletSans subset bundled for fallback, see `assets/fonts/NOTICE.txt`.
+- Pinyin data: pypinyin 0.56 (MIT, `licenses/pypinyin-MIT.txt`) with the frequency ordering list
+  from <https://github.com/elephantnose/characters> — see `THIRD_PARTY_NOTICES.md`.
+
+EasyJ2me's own source is distributed under **GPL-3.0-only**; the full corresponding source is
+this repository. Third-party components keep their respective licences (see `NOTICE.md`,
+`THIRD_PARTY_NOTICES.md` and `licenses/`).
 
 
 ## Emulated screen size and per-game profiles
