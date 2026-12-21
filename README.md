@@ -43,7 +43,7 @@ The library and every menu use fixed gamepad controls:
 - **D-pad**: move focus; in a game, send the direction keys.
 - **A**: confirm / run; in a game, the right softkey.
 - **B**: back / cancel; in a game, OK.
-- **X**: refresh the library; in a game, key 0.
+- **X**: in the library — refresh the All tab, remove the focused favourite on Favorites, clear play history on History; in a game, key 0.
 - **L2 / R2**: switch the library tab (All / Favorites / History); **L1 / R1**: page up / page down.
 - **Y**: game menu (favorites, sort order, delete JAR); in a game, the left softkey.
 - **SELECT**: program menu at any time — 显示设置, 按键映射, 机型与声音, 关于, 退出.

@@ -521,3 +521,20 @@ first release; do not promote to stable without the player's approval.  Never co
   (previous stable v0.2.2-dev.15, rollback tag available). API afterwards: version/tag 0.2.3-dev.16,
   channels.stable.version 0.2.3-dev.16. This stable build includes the v0.2.1 size cut, v0.2.2 audio
   fixes and v0.2.3 text input / Chinese pinyin IME.
+
+- v0.2.4 (library X key per tab): logic.h adds LOGIC_EFFECT_UNFAVORITE_FOCUSED and LOGIC_EFFECT_CLEAR_HISTORY;
+  logic.c's PAD_X branch in the library is now contextual: All -> LOGIC_EFFECT_REFRESH_PROGRAMS, Favorites ->
+  UNFAVORITE_FOCUSED, History -> CLEAR_HISTORY. main.c: UNFAVORITE_FOCUSED calls app_toggle_favorite(app,false)
+  (toast 已取消收藏), then discover_programs + app_filter_programs + logic_update_program_count, keeps the
+  old focus index clamped to the new count (so the next favourite becomes selected) and app_sync_library_scroll;
+  CLEAR_HISTORY sets app->history[0]=0, app_write_history, discover+filter, focus=0/library_first=0, toast
+  '历史记录已清除'/'Play history cleared'. ui.c library footer X hint is dynamic: 刷新, 取消收藏, 清除历史
+  (Unfavorite / Clear history). README, gizlet.toml controls[4] action/actions and store/about.zh-CN/en.md updated
+  (the English controls action must stay <= 60 chars -> 'Library: refresh / unfavorite / clear history; game: key 0').
+  tests/test_core.c adds three assertions for the contextual effects (155 checks, 0 failures). Verified end-to-end
+  with a temp xprobe capture scenario (removed again) on build/xprobe_save: initial count=4; Favorites count=2;
+  down to index1, X -> count2->1 focus0 favlen117->59, removed path no longer in favorites.txt; History count=3,
+  X -> count0 histlen179->0 history.txt empty; All focus2 (ImeTest), X -> count4->4 focus2 still ImeTest.
+  So the old all-tab X refresh itself worked and is unchanged; the issue was that on Favorites/History it did a
+  pointless rescan (old behaviour) instead of the requested actions. gzl 25,409,628 bytes; version 0.2.4 uploaded
+  to DEV only - stable remains the promoted v0.2.3-dev.16.

@@ -543,6 +543,24 @@ static void test_visible_window_helpers(void)
     logic_handle_button(&logic, PAD_L1, true, &fx);
     CHECK(logic.program_focus == 0, "L1 pages back up");
     logic_handle_button(&logic, PAD_L1, false, &fx);
+
+    /* v0.2.4: X is contextual per library tab. */
+    logic.library_tab = LIBRARY_TAB_FAVORITES;
+    logic.program_focus = 3;
+    logic_handle_button(&logic, PAD_X, true, &fx);
+    CHECK(fx.count == 1 && fx.items[0].kind == LOGIC_EFFECT_UNFAVORITE_FOCUSED && fx.items[0].value == 3,
+          "X in Favorites removes the focused favourite");
+    logic_handle_button(&logic, PAD_X, false, &fx);
+    logic.library_tab = LIBRARY_TAB_HISTORY;
+    logic_handle_button(&logic, PAD_X, true, &fx);
+    CHECK(fx.count == 1 && fx.items[0].kind == LOGIC_EFFECT_CLEAR_HISTORY,
+          "X in History clears the play history");
+    logic_handle_button(&logic, PAD_X, false, &fx);
+    logic.library_tab = LIBRARY_TAB_ALL;
+    logic_handle_button(&logic, PAD_X, true, &fx);
+    CHECK(fx.count == 1 && fx.items[0].kind == LOGIC_EFFECT_REFRESH_PROGRAMS,
+          "X in All games still refreshes the library");
+    logic_handle_button(&logic, PAD_X, false, &fx);
 }
 
 int main(void)

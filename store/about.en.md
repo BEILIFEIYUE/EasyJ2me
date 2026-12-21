@@ -16,7 +16,7 @@ The library also scans games already installed in `j2me-data`. The first time a 
 
 ## Features
 
-- **Library**: All / Favorites / History tabs (switch with L2 / R2); hold a direction to move repeatedly, speeding up over three seconds; L1 / R1 page up and down; a sequence number on the left of each row and a scrollbar on the right; sort by name or size and refresh with X.
+- **Library**: All / Favorites / History tabs (switch with L2 / R2); hold a direction to move repeatedly, speeding up over three seconds; L1 / R1 page up and down; a sequence number on the left of each row and a scrollbar on the right; sort by name or size; X refreshes the All tab, removes the focused favorite on Favorites and clears play history on History.
 - **Game menu (Y)**: add or remove a favorite, per-game configuration, sort order, delete.
 - **Display settings**: position, scaling, emulated screen size, rotation and frame-rate cap.
 - **Key mapping**: every pad input can be mapped to any J2ME key.
@@ -29,7 +29,7 @@ The library also scans games already installed in `j2me-data`. The first time a 
 | D-pad | Move focus (hold to repeat, gets faster) | Arrow keys |
 | A | Confirm / run | Right softkey |
 | B | Back / cancel | OK key |
-| X | Refresh list | Key 0 |
+| X | Refresh (All) / unfavorite (Favorites) / clear history (History) | Key 0 |
 | Y | Game menu | Left softkey |
 | L2 / R2 | Switch tab | 1 / 3 |
 | L1 / R1 | Previous / next page | * / # |

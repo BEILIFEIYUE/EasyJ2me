@@ -1,6 +1,6 @@
 id = "dev.easyj2me"
 name = "EasyJ2me"
-version = "0.2.3"
+version = "0.2.4"
 hosted = "gizlet.io/beilifeiyue/ej2me"
 kind = "app"
 category = "game"
@@ -47,8 +47,8 @@ actions = { zh-CN = "游戏库：游戏菜单；游戏中默认发送左软键" 
 
 [[controls]]
 button = "x"
-action = "Library: refresh list; game: key 0"
-actions = { zh-CN = "游戏库：刷新列表；游戏中默认发送数字 0" }
+action = "Library: refresh / unfavorite / clear history; game: key 0"
+actions = { zh-CN = "游戏库：全部页刷新列表，收藏页取消收藏，历史页清除历史；游戏中默认发送数字 0" }
 
 [[controls]]
 button = "l"

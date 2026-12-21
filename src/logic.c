@@ -589,7 +589,17 @@ void logic_handle_button(AppLogic *logic, int pad, bool pressed, LogicEffects *e
             return;
         }
         if (pad == PAD_X) {
-            add_effect(effects, LOGIC_EFFECT_REFRESH_PROGRAMS, 0, 0);
+            /* v0.2.4: X is contextual in the library.  All games = rescan the
+             * folders; Favorites = remove the focused favourite; History =
+             * clear the whole play history.  (The old code always refreshed,
+             * which on the Favorites/History tabs looked like nothing happened
+             * unless files had changed on disk.) */
+            if (logic->library_tab == LIBRARY_TAB_FAVORITES)
+                add_effect(effects, LOGIC_EFFECT_UNFAVORITE_FOCUSED, logic->program_focus, 0);
+            else if (logic->library_tab == LIBRARY_TAB_HISTORY)
+                add_effect(effects, LOGIC_EFFECT_CLEAR_HISTORY, 0, 0);
+            else
+                add_effect(effects, LOGIC_EFFECT_REFRESH_PROGRAMS, 0, 0);
             return;
         }
         if (pad == PAD_Y) {

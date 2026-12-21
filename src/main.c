@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "0.2.3"
+#define EASYJ2ME_VERSION "0.2.4"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -1934,6 +1934,40 @@ static void app_execute_effects(App *app, LogicEffects *effects)
             case LOGIC_EFFECT_SET_FAVORITE:
                 app_toggle_favorite(app, effect->value != 0);
                 if (app->logic.library_tab == LIBRARY_TAB_FAVORITES) app_refresh_programs(app, true);
+                break;
+            case LOGIC_EFFECT_UNFAVORITE_FOCUSED: {
+                /* v0.2.4: X in Favorites removes the focused entry.  Rebuild the
+                 * full list, re-filter favourites, then keep the same row index
+                 * (clamped) so the next favourite is selected without jumping. */
+                int old_focus = app->logic.program_focus;
+                app_toggle_favorite(app, false);
+                discover_programs(app);
+                app_filter_programs(app);
+                logic_update_program_count(&app->logic, app->programs.count);
+                if (app->programs.count > 0)
+                {
+                    if (old_focus < 0) old_focus = 0;
+                    if (old_focus >= app->programs.count) old_focus = app->programs.count - 1;
+                    app->logic.program_focus = old_focus;
+                }
+                else
+                {
+                    app->logic.program_focus = 0;
+                    app->library_first = 0;
+                }
+                app_sync_library_scroll(app);
+                break;
+            }
+            case LOGIC_EFFECT_CLEAR_HISTORY:
+                /* v0.2.4: X in History clears the whole play history. */
+                app->history[0] = '\0';
+                app_write_history(app);
+                discover_programs(app);
+                app_filter_programs(app);
+                logic_update_program_count(&app->logic, app->programs.count);
+                app->logic.program_focus = 0;
+                app->library_first = 0;
+                app_set_toast(app, tr(app->english, "历史记录已清除", "Play history cleared"), 1800);
                 break;
             case LOGIC_EFFECT_LIBRARY_TAB:
                 discover_programs(app);

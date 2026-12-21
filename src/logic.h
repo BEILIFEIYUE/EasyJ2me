@@ -50,7 +50,9 @@ typedef enum LogicEffectKind {
     LOGIC_EFFECT_SET_PROGRAM_SORT,   /* value: ProgramSortMode */
     LOGIC_EFFECT_DELETE_PROGRAM,     /* value: program index */
     LOGIC_EFFECT_APPLY_DEVICE       /* phone layout / volume changed */,
-    LOGIC_EFFECT_LIBRARY_TAB        /* value: LibraryTab selected with L2/R2 */
+    LOGIC_EFFECT_LIBRARY_TAB,       /* value: LibraryTab selected with L2/R2 */
+    LOGIC_EFFECT_UNFAVORITE_FOCUSED, /* v0.2.4: X in the Favorites tab */
+    LOGIC_EFFECT_CLEAR_HISTORY       /* v0.2.4: X in the History tab */
 } LogicEffectKind;
 
 typedef struct LogicEffect {

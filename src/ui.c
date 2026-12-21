@@ -1024,10 +1024,18 @@ static void render_library(J2meUi *ui, const UiScene *scene)
 
     ui_rect(ui, left, footer_y, cw, 1.0f, color_rgba(66, 93, 128, 80));
     /* v0.1.7: one single hint line, shrunk as needed to fit the handheld width. */
+    /* v0.2.4: X is contextual per tab: refresh all / unfavourite / clear history. */
+    const char *x_hint;
+    if (tab == LIBRARY_TAB_FAVORITES)
+        x_hint = text_zh_or_en(en, "取消收藏", "Unfavorite");
+    else if (tab == LIBRARY_TAB_HISTORY)
+        x_hint = text_zh_or_en(en, "清除历史", "Clear history");
+    else
+        x_hint = text_zh_or_en(en, "刷新", "Refresh");
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
         { "A", text_zh_or_en(en, "运行", "Run") },
-        { "X", text_zh_or_en(en, "刷新", "Refresh") },
+        { "X", x_hint },
         { "Y", text_zh_or_en(en, "游戏菜单", "Game menu") },
         { "SELECT", text_zh_or_en(en, "菜单", "Menu") },
     };
