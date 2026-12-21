@@ -516,3 +516,8 @@ first release; do not promote to stable without the player's approval.  Never co
   itemStateChanged; NumTest NUMERIC shows '11' after two FIREs. Captures in build/packtest_shots/ime*.png,
   form*.png, num0.png. 152 unit tests pass, check-project 0 errors; gzl 25,408,448 bytes. Version 0.2.3
   uploaded to DEV only; stable remains 0.2.0-dev.13. (0.2.1 size / 0.2.2 audio were also dev only.)
+
+- v0.2.3 release: the player asked to publish the official version. Promoted v0.2.3-dev.16 to STABLE
+  (previous stable v0.2.2-dev.15, rollback tag available). API afterwards: version/tag 0.2.3-dev.16,
+  channels.stable.version 0.2.3-dev.16. This stable build includes the v0.2.1 size cut, v0.2.2 audio
+  fixes and v0.2.3 text input / Chinese pinyin IME.
