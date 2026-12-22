@@ -565,5 +565,8 @@ first release; do not promote to stable without the player's approval.  Never co
   GIZLET_RUNTIMES_JSON pointing at the JRE root: log shows java from the JSON path, host reaches EASYJ2ME ok=true.
   Final gzl: dist/dev.easyj2me-0.3.0-aarch64-unknown-linux-gnu-lite.gzl, 7,079,740 bytes,
   sha256 45A0CF783B5278F73093D2F054709AF8955FF4593367F03620F93F652863F740 (no JRE inside; manifest.runtimes set).
-  Real handheld runtime-java mount was not tested locally (needs Gizlet OS >=0.11.9); uploaded to DEV only,
-  stable remains v0.2.3-dev.16.
+  Real handheld runtime-java mount was not tested locally (needs Gizlet OS >=0.11.9); uploaded to DEV only.
+  Store verification after upload: tag v0.3.0-dev.18 status ready, dev channel points to it; the dev install
+  response lists its runtime dependency as github.com/gizlet/runtime-java id io.gizlet.runtime-java version
+  21.0.13.2 (mount_names are the legacy zulu17/jre17 names), Store package 7,080,699 bytes.  At that time the
+  stable channel was v0.2.4-dev.17 (promoted by the player separately), so stable did not get v0.3.0.
