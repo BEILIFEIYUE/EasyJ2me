@@ -263,6 +263,12 @@ public class EasyJ2meHost
 		}
 		catch (Throwable t) { }
 
+		/* v0.3.0: remember the MIDlet's own display name and JAR icon in its
+		 * installed data folder.  The native library reads these files on the
+		 * next refresh so an installed game shows the name and icon that the
+		 * JAR itself declares instead of its file name and the generic tile. */
+		writeInstalledMetadata(loader, dataBase);
+
 		// Carry old saves over once: before v0.1.2 the RecordStore data sat in
 		// <workDir>/rms/<suite name>/.  If the new per-program folder has none of
 		// that suite yet, copy it there.
@@ -304,6 +310,48 @@ public class EasyJ2meHost
 			try { Thread.sleep(3600000L); }
 			catch (InterruptedException e) { }
 		}
+	}
+
+	/** Writes easyj2me-name.txt / easyj2me-icon into the installed game folder. */
+	private static void writeInstalledMetadata(MIDletLoader loader, File dataBase)
+	{
+		if (loader == null || dataBase == null) return;
+		try
+		{
+			String name = loader.name == null ? "" : loader.name.trim();
+			if (name.length() > 0)
+			{
+				java.io.FileOutputStream out = new java.io.FileOutputStream(new File(dataBase, "easyj2me-name.txt"));
+				try { out.write(name.getBytes("UTF-8")); }
+				finally { out.close(); }
+			}
+		}
+		catch (Throwable t) { }
+		try
+		{
+			File icon = new File(dataBase, "easyj2me-icon");
+			if (icon.exists()) icon.delete();
+			String res = loader.icon == null ? "" : loader.icon.trim();
+			if (res.length() > 0)
+			{
+				InputStream in = loader.getResourceAsStream(res);
+				if (in != null)
+				{
+					java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+					byte[] b = new byte[8192];
+					int n;
+					while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+					in.close();
+					if (buf.size() > 0)
+					{
+						java.io.FileOutputStream out = new java.io.FileOutputStream(icon);
+						try { buf.writeTo(out); }
+						finally { out.close(); }
+					}
+				}
+			}
+		}
+		catch (Throwable t) { }
 	}
 
 	/** v0.1.3: true when dir exists (or could be made) and a file can be written in it. */

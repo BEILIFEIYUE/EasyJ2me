@@ -64,7 +64,9 @@ components; each keeps its own licence.
 - The bundled fallback UI font `assets/fonts/EasyJ2meSans.ttf` is a character subset of **Gizlet
   Sans** (see `assets/fonts/NOTICE.txt`, `Atkinson-OFL.txt`, `Noto-OFL.txt`).  On Gizlet OS the full
   system font from `GIZLET_FONT_DIR` is used when present.
-- `src/stb_truetype.h` is from the public-domain `stb` project (dual public domain / MIT).
+- `src/stb_truetype.h` and `src/stb_image.h` are from the public-domain `stb` project (dual
+  public domain / MIT). `stb_image` decodes the app's own icon and the PNG icons embedded in
+  installed MIDlet JARs.
 - `assets/fonts/GizletSans-Regular.ttf` is the game-text font (a character subset of Gizlet
   Sans); `assets/fonts/EasyJ2meSans.ttf` is the smaller UI fallback subset.
 

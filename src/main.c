@@ -455,6 +455,36 @@ static void app_game_data_dir(const App *app, const char *jar_path, char *out, s
     join_path(out, out_size, home, stem);
 }
 
+/* v0.3.0: the Java host saves the MIDlet-1 name and its JAR icon when a game
+ * is installed.  Load that name for the list (the identity/path name stays
+ * the JAR file stem, so installed folders and favourites keep working). */
+static void app_apply_installed_metadata(App *app)
+{
+    for (int i = 0; i < app->programs.count; ++i) {
+        Program *p = &app->programs.items[i];
+        if (!p->display_name[0]) snprintf(p->display_name, sizeof(p->display_name), "%s", p->name);
+        char game_dir[MAX_PATH_LEN];
+        app_game_data_dir(app, p->path, game_dir, sizeof(game_dir));
+        char meta_path[MAX_PATH_LEN + 32];
+        join_path(meta_path, sizeof(meta_path), game_dir, "easyj2me-name.txt");
+        FILE *f = fopen(meta_path, "rb");
+        if (!f) continue;
+        char value[256];
+        size_t n = fread(value, 1, sizeof(value) - 1, f);
+        fclose(f);
+        while (n > 0 && (value[n - 1] == '\r' || value[n - 1] == '\n' ||
+                         value[n - 1] == ' ' || value[n - 1] == '\t')) --n;
+        if (n == 0) continue;
+        value[n] = '\0';
+        snprintf(p->display_name, sizeof(p->display_name), "%s", value);
+    }
+}
+
+static const char *app_program_label(const Program *p)
+{
+    return p && p->display_name[0] ? p->display_name : (p ? p->name : "");
+}
+
 static void app_delete_program(App *app, int index)
 {
     if (index < 0 || index >= app->programs.count) return;
@@ -500,6 +530,7 @@ static void discover_programs(App *app)
         join_path(installed, sizeof(installed), app->save_dir, "j2me-data");
         programs_scan_append(installed, &app->programs);
     }
+    app_apply_installed_metadata(app);
     programs_sort(&app->programs, app->settings.sort_mode);
 }
 
@@ -1127,6 +1158,8 @@ static void app_finish_game_exit(App *app, const char *toast, Uint32 toast_ms)
      * so a normal "leave the game" produced no fresh log for diagnostics. */
     app_copy_host_log(app);
     logic_set_library(&app->logic, app->programs.count);
+    /* v0.3.0: reload the installed-name/icon metadata written during this start. */
+    app_refresh_programs(app, true);
     app->starting_program = false;
     app->host_wait_start = false;
     host_clear_all(app);
@@ -1309,7 +1342,8 @@ static int controller_button_to_pad(Uint8 button)
         case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return PAD_L1;
         case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return PAD_R1;
         case SDL_CONTROLLER_BUTTON_BACK: return PAD_SELECT;
-        case SDL_CONTROLLER_BUTTON_GUIDE: return PAD_SELECT;
+        /* GUIDE is the Gizlet OS FN/system-menu button.  It must not also
+         * open EasyJ2me's own program menu while the OS menu is opening. */
         case SDL_CONTROLLER_BUTTON_START: return PAD_START;
         default: return -1;
     }
@@ -1846,7 +1880,7 @@ static void app_execute_effects(App *app, LogicEffects *effects)
                     if (app->capture_mode) {
                         app->logic.program_focus = effect->value;
                     } else {
-                        snprintf(app->starting_name, sizeof(app->starting_name), "%s", app->programs.items[effect->value].name);
+                        snprintf(app->starting_name, sizeof(app->starting_name), "%s", app_program_label(&app->programs.items[effect->value]));
                         app->pending_load_index = effect->value;
                     }
                 }
@@ -2183,6 +2217,8 @@ static void render_scene(App *app)
     float offset_y = (logical_h - 480.0f) * 0.5f;
     if (offset_y < 0.0f) offset_y = 0.0f;
 
+    char installed_root[MAX_PATH_LEN];
+    join_path(installed_root, sizeof(installed_root), app->save_dir, "j2me-data");
     UiScene scene;
     memset(&scene, 0, sizeof(scene));
     scene.settings = settings;
@@ -2193,6 +2229,7 @@ static void render_scene(App *app)
     scene.library_first = app->library_first;
     scene.data_root = app->data_root;
     scene.default_data_root = app->default_data_root;
+    scene.installed_root = installed_root;
     scene.version = EASYJ2ME_VERSION;
     scene.toast = app->toast;
     scene.toast_visible = app->toast[0] && !SDL_TICKS_PASSED(SDL_GetTicks(), app->toast_until);
@@ -2262,7 +2299,7 @@ static void app_start_program(App *app, int index)
     if (index < 0 || index >= app->programs.count) return;
     const Program *program = &app->programs.items[index];
     app->starting_program = true;
-    snprintf(app->starting_name, sizeof(app->starting_name), "%s", program->name);
+    snprintf(app->starting_name, sizeof(app->starting_name), "%s", app_program_label(program));
     snprintf(app->starting_rel, sizeof(app->starting_rel), "%s", program->rel_path);
     app->dirty = true;
     render_scene(app);
@@ -2844,6 +2881,9 @@ int main(int argc, char *argv[])
     if (!ui_load_font(&app.ui, app.app_dir)) {
         fprintf(stderr, "EasyJ2me: cannot load a UI font. Keep assets/fonts/EasyJ2meSans.ttf beside the binary or set EASYJ2ME_FONT.\n");
         return 1;
+    }
+    if (!ui_load_app_icon(&app.ui, app.app_dir)) {
+        fprintf(stderr, "EasyJ2me: icon.png was not found; using the built-in header mark.\n");
     }
 
     discover_programs(&app);

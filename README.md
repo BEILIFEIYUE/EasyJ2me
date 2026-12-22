@@ -19,11 +19,16 @@ four 60 px rows with a two-line hint footer, and the overlays use full-height 60
 Larger displays scale every design unit proportionally (`ui->scale`), so text stays sharp at
 1024x768 and above.
 
-the hand-made `assets/icon-user.png`: an orange gradient tile with the dark navy coffee-cup glyph (steam, cup, handle, saucer) drawn directly on it and **EasyJ2me** in navy underneath; no card, no phone.
-The Store copy `store/icon.png` is the same 512x512 artwork as a full-bleed PNG; `scripts/make_art.py` reads it for
-the cover and preview sizes, and the in-app header mark (`draw_logo` in `ui.c`) echoes the same orange /
-navy coffee-cup design. `scripts/normalize_icon.py` is only needed when a source icon has rounded transparent
-corners; `scripts/icon_design.py` is the old fallback when no `store/icon.png` exists.
+Since v0.3.0 every panel, tab, row, keycap and indicator is a square-cornered rectangle (no rounded
+rectangles or decorative circles). The header and About screen show the actual packaged app icon
+decoded from `icon.png` with `stb_image`; the title is vertically centred on the icon.
+
+The app icon is the hand-made `assets/icon-user.png`: an orange gradient tile with the dark navy
+coffee-cup glyph (steam, cup, handle, saucer) drawn directly on it and **EasyJ2me** in navy
+underneath; no card, no phone. The Store copy `store/icon.png` is the same 512x512 artwork as a
+full-bleed PNG; `scripts/make_art.py` reads it for the cover and preview sizes.
+`scripts/normalize_icon.py` is only needed when a source icon has rounded transparent corners;
+`scripts/icon_design.py` is the old fallback when no `store/icon.png` exists.
 
 ## What is in the box
 

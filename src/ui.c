@@ -28,6 +28,11 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
 
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#include "stb_image.h"
+
 /* ------------------------------------------------------------------------- */
 /* Program discovery and list helpers (pure C)                               */
 /* ------------------------------------------------------------------------- */
@@ -90,6 +95,7 @@ static void add_program(ProgramList *list, const char *root, const char *relativ
     /* v0.1.7: the absolute path is the stable key (favourites, profiles, history). */
     snprintf(p->rel_path, sizeof(p->rel_path), "%s", p->path);
     snprintf(p->name, sizeof(p->name), "%s", new_name);
+    snprintf(p->display_name, sizeof(p->display_name), "%s", new_name);
     const char *slash = strrchr(relative, '/');
     if (slash && slash > relative) {
         size_t n = (size_t)(slash - relative);
@@ -169,7 +175,9 @@ static int compare_programs(const void *left, const void *right, int mode)
 {
     const Program *a = (const Program *)left;
     const Program *b = (const Program *)right;
-    int by_name = easy_strcasecmp(a->name, b->name);
+    const char *an = a->display_name[0] ? a->display_name : a->name;
+    const char *bn = b->display_name[0] ? b->display_name : b->name;
+    int by_name = easy_strcasecmp(an, bn);
     if (by_name == 0) by_name = easy_strcasecmp(a->rel_path, b->rel_path);
     switch (mode) {
         case PROGRAM_SORT_NAME_DESC: return -by_name;
@@ -288,52 +296,21 @@ static void ui_rect(J2meUi *ui, float x, float y, float w, float h, SDL_Color c)
     fill_px(ui, ix, iy, iw, ih, c);
 }
 
-static void ui_circle(J2meUi *ui, float cx, float cy, float radius, SDL_Color c)
-{
-    float s = ui->scale;
-    int r = (int)lroundf(radius * s);
-    int ox = (int)lroundf(cx * s), oy = (int)lroundf(cy * s);
-    if (r <= 0) return;
-    set_draw_color(ui, c);
-    for (int dy = -r; dy <= r; ++dy) {
-        int half = (int)sqrtf((float)(r * r - dy * dy));
-        SDL_Rect row = { ox - half, oy + dy, half * 2 + 1, 1 };
-        SDL_RenderFillRect((SDL_Renderer *)ui->renderer, &row);
-    }
-}
-
 static void ui_round_rect(J2meUi *ui, float x, float y, float w, float h, float radius, SDL_Color c)
 {
-    float s = ui->scale;
-    int ix = (int)lroundf(x * s), iy = (int)lroundf(y * s);
-    int iw = (int)lroundf(w * s), ih = (int)lroundf(h * s);
-    int r = (int)lroundf(radius * s);
-    if (iw <= 0 || ih <= 0) return;
-    if (r > iw / 2) r = iw / 2;
-    if (r > ih / 2) r = ih / 2;
-    if (r < 1) { fill_px(ui, ix, iy, iw, ih, c); return; }
-    set_draw_color(ui, c);
-    for (int row = 0; row < ih; ++row) {
-        int inset = 0;
-        if (row < r) {
-            float dy = (float)(r - row) - 0.5f;
-            inset = r - (int)floorf(sqrtf(fmaxf(0.0f, (float)(r * r) - dy * dy)));
-        } else if (row >= ih - r) {
-            float dy = (float)(row - (ih - r)) + 0.5f;
-            inset = r - (int)floorf(sqrtf(fmaxf(0.0f, (float)(r * r) - dy * dy)));
-        }
-        if (inset < 0) inset = 0;
-        if (inset > iw / 2) inset = iw / 2;
-        SDL_Rect line = { ix + inset, iy + row, iw - inset * 2, 1 };
-        if (line.w > 0) SDL_RenderFillRect((SDL_Renderer *)ui->renderer, &line);
-    }
+    /* EasyJ2me uses a rectangular control language: panels, tabs, rows,
+     * keycaps and indicators all have square corners.  The radius stays in
+     * the call signature only so older call sites remain readable. */
+    (void)radius;
+    ui_rect(ui, x, y, w, h, c);
 }
 
 static void ui_round_outline(J2meUi *ui, float x, float y, float w, float h, float radius,
                              SDL_Color border, SDL_Color fill)
 {
-    ui_round_rect(ui, x, y, w, h, radius, border);
-    ui_round_rect(ui, x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f, fmaxf(1.0f, radius - 1.0f), fill);
+    (void)radius;
+    ui_rect(ui, x, y, w, h, border);
+    ui_rect(ui, x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f, fill);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -416,6 +393,114 @@ bool ui_load_font(J2meUi *ui, const char *app_dir)
         if (load_font_file(path)) { ui->font_ready = true; return true; }
     }
     return false;
+}
+
+/* The header/about mark is the real packaged EasyJ2me icon, decoded from the
+ * same PNG the Store uses.  The package keeps it at icon.png in the app root;
+ * source/preview runs may find it under store/ or assets/. */
+bool ui_load_app_icon(J2meUi *ui, const char *app_dir)
+{
+    if (!ui || !ui->renderer) return false;
+    if (ui->app_icon) return true;
+    const char *relative[] = {
+        "icon.png", "store/icon.png", "assets/icon-user.png", NULL
+    };
+    for (int i = 0; relative[i]; ++i) {
+        char path[EASYJ2ME_MAX_PATH];
+        if (app_dir && *app_dir) snprintf(path, sizeof(path), "%s/%s", app_dir, relative[i]);
+        else snprintf(path, sizeof(path), "%s", relative[i]);
+        int w = 0, h = 0, channels = 0;
+        unsigned char *pixels = stbi_load(path, &w, &h, &channels, 4);
+        if (!pixels && app_dir && *app_dir) {
+            /* Also accept launching from the repository root when app_dir is
+             * an unrelated synthetic test directory. */
+            pixels = stbi_load(relative[i], &w, &h, &channels, 4);
+        }
+        if (!pixels || w <= 0 || h <= 0) {
+            if (pixels) stbi_image_free(pixels);
+            continue;
+        }
+        SDL_Texture *texture = SDL_CreateTexture((SDL_Renderer *)ui->renderer,
+                                                  SDL_PIXELFORMAT_ABGR8888,
+                                                  SDL_TEXTUREACCESS_STATIC, w, h);
+        if (!texture) {
+            stbi_image_free(pixels);
+            return false;
+        }
+        if (SDL_UpdateTexture(texture, NULL, pixels, w * 4) != 0) {
+            stbi_image_free(pixels);
+            SDL_DestroyTexture(texture);
+            return false;
+        }
+        stbi_image_free(pixels);
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(texture, SDL_ScaleModeLinear);
+        ui->app_icon = texture;
+        return true;
+    }
+    return false;
+}
+
+typedef struct IconTexture {
+    char *path;
+    SDL_Texture *texture;
+    struct IconTexture *next;
+} IconTexture;
+
+/* v0.3.0: installed JAR icons are extracted by the Java host into
+ * <j2me-data>/<jar stem>/easyj2me-icon.  Decode/cache one on demand.  Failed
+ * loads are not cached so the icon appears immediately after installation. */
+static SDL_Texture *program_icon_texture(J2meUi *ui, const UiScene *scene, const Program *p)
+{
+    if (!ui || !scene || !p || !scene->installed_root || !scene->installed_root[0] || !p->name[0]) return NULL;
+    char path[EASYJ2ME_MAX_PATH + 32];
+    snprintf(path, sizeof(path), "%s/%s/easyj2me-icon", scene->installed_root, p->name);
+    for (IconTexture *entry = (IconTexture *)ui->icons; entry; entry = entry->next) {
+        if (entry->path && strcmp(entry->path, path) == 0) return entry->texture;
+    }
+    int w = 0, h = 0, channels = 0;
+    unsigned char *pixels = stbi_load(path, &w, &h, &channels, 4);
+    if (!pixels || w <= 0 || h <= 0 || w > 1024 || h > 1024) {
+        if (pixels) stbi_image_free(pixels);
+        return NULL;
+    }
+    SDL_Texture *texture = SDL_CreateTexture((SDL_Renderer *)ui->renderer, SDL_PIXELFORMAT_ABGR8888,
+                                              SDL_TEXTUREACCESS_STATIC, w, h);
+    if (!texture) { stbi_image_free(pixels); return NULL; }
+    if (SDL_UpdateTexture(texture, NULL, pixels, w * 4) != 0) {
+        stbi_image_free(pixels);
+        SDL_DestroyTexture(texture);
+        return NULL;
+    }
+    stbi_image_free(pixels);
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(texture, SDL_ScaleModeLinear);
+    IconTexture *entry = (IconTexture *)calloc(1, sizeof(*entry));
+    if (!entry) { SDL_DestroyTexture(texture); return NULL; }
+    entry->path = (char *)malloc(strlen(path) + 1);
+    if (!entry->path) { free(entry); SDL_DestroyTexture(texture); return NULL; }
+    strcpy(entry->path, path);
+    entry->texture = texture;
+    entry->next = (IconTexture *)ui->icons;
+    ui->icons = entry;
+    return texture;
+}
+
+static void ui_draw_icon_fit(J2meUi *ui, SDL_Texture *texture, float x, float y, float w, float h)
+{
+    if (!texture) return;
+    int tw = 0, th = 0;
+    SDL_QueryTexture(texture, NULL, NULL, &tw, &th);
+    if (tw <= 0 || th <= 0) return;
+    float fit = fminf(w / (float)tw, h / (float)th);
+    float dw = (float)tw * fit, dh = (float)th * fit;
+    SDL_Rect dst = {
+        (int)lroundf((x + (w - dw) * 0.5f) * ui->scale),
+        (int)lroundf((y + (h - dh) * 0.5f) * ui->scale),
+        (int)lroundf(dw * ui->scale),
+        (int)lroundf(dh * ui->scale)
+    };
+    SDL_RenderCopy((SDL_Renderer *)ui->renderer, texture, NULL, &dst);
 }
 
 
@@ -557,6 +642,15 @@ static float ui_text_width(J2meUi *ui, float size, const char *text)
     return (text_advance(px, text) + 5.0f) / ui->scale;
 }
 
+static float ui_text_height(J2meUi *ui, float size, const char *text)
+{
+    if (!text || !*text || !g_font.ready) return 0.0f;
+    if (size < 14.0f) size = 14.0f;
+    int px = (int)lroundf(size * ui->scale);
+    TextTexture *entry = text_get(ui, text, px, color_rgba(255, 255, 255, 255));
+    return entry ? (float)entry->height / ui->scale : 0.0f;
+}
+
 static float ui_text_bold(J2meUi *ui, float x, float y, float size, SDL_Color color, const char *text)
 {
     float width = ui_text(ui, x, y, size, color, text);
@@ -696,9 +790,6 @@ static void render_background_draw(J2meUi *ui)
         set_draw_color(ui, c);
         SDL_RenderFillRect((SDL_Renderer *)ui->renderer, &row);
     }
-    ui_circle(ui, ui->vw - 70.0f, 46.0f, 185.0f, color_rgba(255, 184, 77, 10));
-    ui_circle(ui, ui->vw - 70.0f, 46.0f, 110.0f, color_rgba(255, 184, 77, 7));
-    ui_circle(ui, 42.0f, ui->vh - 24.0f, 210.0f, color_rgba(83, 216, 179, 7));
     for (float dy = 18.0f; dy < ui->vh; dy += 26.0f) {
         for (float dx = 18.0f; dx < ui->vw; dx += 26.0f) {
             ui_rect(ui, dx, dy, 1.6f, 1.6f, color_rgba(132, 164, 204, 17));
@@ -756,6 +847,15 @@ static void render_background(J2meUi *ui)
  * drawn directly on it.  No phone shape, no "Java" word. */
 static void draw_logo(J2meUi *ui, float x, float y, float size)
 {
+    if (ui->app_icon) {
+        float s = ui->scale;
+        SDL_Rect dst = {
+            (int)lroundf(x * s), (int)lroundf(y * s),
+            (int)lroundf(size * s), (int)lroundf(size * s)
+        };
+        SDL_RenderCopy((SDL_Renderer *)ui->renderer, (SDL_Texture *)ui->app_icon, NULL, &dst);
+        return;
+    }
     float s = size;
     SDL_Color navy = color_rgba(10, 36, 70, 255);
     ui_round_rect(ui, x, y, s, s, s * 0.2f, color_rgba(243, 150, 50, 255));
@@ -826,9 +926,11 @@ static void draw_header(J2meUi *ui, const UiScene *scene)
     bool en = ui->english;
     float left = content_left(ui);
     float right = content_right(ui);
-    float logo = 50.0f;
-    draw_logo(ui, left, 6.0f, logo);
-    ui_text_bold(ui, left + logo + 10.0f, 0.0f, FONT_HEADER, PAL.text, "EasyJ2me");
+    float logo = 50.0f, logo_y = 6.0f;
+    draw_logo(ui, left, logo_y, logo);
+    float title_h = ui_text_height(ui, FONT_HEADER, "EasyJ2me");
+    float title_y = logo_y + (logo - title_h) * 0.5f;
+    ui_text_bold(ui, left + logo + 14.0f, title_y, FONT_HEADER, PAL.text, "EasyJ2me");
     /* v0.1.7: the subtitle was removed - the handheld tabs (all / favourites /
      * history) live in the space under the title instead. */
     char badge[40];
@@ -893,8 +995,10 @@ static void render_library(J2meUi *ui, const UiScene *scene)
     float cw = right - left;
     float footer_y = ui->vh - 44.0f;
     float tabs_y = 70.0f;
-    float list_y = 118.0f;
-    float list_bottom = footer_y - 6.0f;
+    /* Leave a visible channel between square rows; the old rounded outlines
+     * needed less breathing room and looked cramped once corners were square. */
+    float list_y = 116.0f;
+    float list_bottom = footer_y - 5.0f;
     int tab = logic ? logic->library_tab : LIBRARY_TAB_ALL;
     if (tab < 0 || tab >= LIBRARY_TAB_COUNT) tab = LIBRARY_TAB_ALL;
 
@@ -948,7 +1052,7 @@ static void render_library(J2meUi *ui, const UiScene *scene)
         ui_text_bold_center(ui, cx, list_y + 102.0f, FONT_TITLE, PAL.text, title);
         ui_wrapped(ui, 0.0f, list_y + 148.0f, cw - 44.0f, FONT_CAPTION, PAL.muted, guide, 31.0f, true, cx);
     } else {
-        float gap = 4.0f, row_h = 58.0f;
+        float gap = 6.0f, row_h = 58.0f;
         int visible = (int)floorf((list_bottom - list_y + gap) / (row_h + gap));
         if (visible < 1) visible = 1;
         int draw_rows = visible < total ? visible : total;
@@ -974,24 +1078,31 @@ static void render_library(J2meUi *ui, const UiScene *scene)
             snprintf(seq, sizeof(seq), "%03d", index + 1);
             ui_text(ui, left + 8.0f, y + 15.0f, 21.0f, selected ? PAL.accent_soft : PAL.faint, seq);
 
-            /* J2ME tile: no text (fonts stay >= 24 px), a screen and keypad dots. */
+            /* v0.3.0: an opened/installed JAR shows the icon embedded in its
+             * MIDlet manifest.  Games not opened yet keep the generic tile. */
             float tile_x = left + 46.0f;
-            ui_round_rect(ui, tile_x, y + 11.0f, 36.0f, 36.0f, 9.0f,
-                          selected ? color_rgba(255, 184, 77, 255) : color_rgba(37, 61, 93, 255));
-            ui_round_rect(ui, tile_x + 6.0f, y + 15.0f, 24.0f, 12.0f, 3.0f,
-                          selected ? color_rgba(18, 37, 61, 255) : color_rgba(255, 224, 153, 255));
-            for (int dot = 0; dot < 3; ++dot)
-                ui_circle(ui, tile_x + 11.0f + dot * 7.0f, y + 35.0f, 2.0f,
-                          selected ? color_rgba(18, 37, 61, 255) : color_rgba(111, 148, 191, 255));
+            SDL_Texture *jar_icon = program_icon_texture(ui, scene, p);
+            if (jar_icon) {
+                ui_draw_icon_fit(ui, jar_icon, tile_x, y + 11.0f, 36.0f, 36.0f);
+            } else {
+                ui_round_rect(ui, tile_x, y + 11.0f, 36.0f, 36.0f, 9.0f,
+                              selected ? color_rgba(255, 184, 77, 255) : color_rgba(37, 61, 93, 255));
+                ui_round_rect(ui, tile_x + 6.0f, y + 15.0f, 24.0f, 12.0f, 3.0f,
+                              selected ? color_rgba(18, 37, 61, 255) : color_rgba(255, 224, 153, 255));
+                for (int dot = 0; dot < 3; ++dot)
+                    ui_rect(ui, tile_x + 9.0f + dot * 7.0f, y + 33.0f, 4.0f, 4.0f,
+                            selected ? color_rgba(18, 37, 61, 255) : color_rgba(111, 148, 191, 255));
+            }
 
             float text_x = tile_x + 42.0f;
             float text_w = row_w - (text_x - left) - 92.0f;
+            const char *label = p->display_name[0] ? p->display_name : p->name;
             char shown_name[320];
             if (program_is_favorite(scene->favorites, p)) {
                 snprintf(shown_name, sizeof(shown_name), "%s  %s",
-                         text_zh_or_en(en, "[收藏]", "[Favorite]"), p->name);
+                         text_zh_or_en(en, "[收藏]", "[Favorite]"), label);
             } else {
-                snprintf(shown_name, sizeof(shown_name), "%s", p->name);
+                snprintf(shown_name, sizeof(shown_name), "%s", label);
             }
             ui_text_ellipsis(ui, text_x, y + 1.0f, FONT_BODY, PAL.text, shown_name, text_w);
             char meta[512], size_text[48];
@@ -1090,7 +1201,7 @@ static void render_overlay_root(J2meUi *ui, const UiScene *scene)
     const char *subs_zh[] = { "位置 · 缩放方式 · 旋转方向 · 帧率", "设置实体按键发送给游戏的按键",
                               "手机键位、音量与帧率", "版本、运行时与致谢", "停止当前游戏或退出模拟器" };
     const char *nums[] = { "01", "02", "03", "04", "05" };
-    float rows_y = y + 80.0f, row_h = 48.0f, gap = 4.0f;
+    float rows_y = y + 80.0f, row_h = 48.0f, gap = 8.0f;
     for (int i = 0; i < LOGIC_ROOT_ITEMS; ++i) {
         float ry = rows_y + i * (row_h + gap);
         bool selected = logic->root_focus == i;
@@ -1138,7 +1249,7 @@ static void render_overlay_display(J2meUi *ui, const UiScene *scene)
     overlay_tag_right(ui, x + w - 22.0f, y + 28.0f, "DISPLAY");
 
     float rx = x + 20.0f, rw = w - 40.0f;
-    float rows_y = y + 80.0f, row_h = 56.0f, gap = 4.0f;
+    float rows_y = y + 78.0f, row_h = 56.0f, gap = 5.0f;
     for (int field = 0; field < DISPLAY_FIELD_COUNT; ++field) {
         float ry = rows_y + field * (row_h + gap);
         bool selected = logic->display_focus == field;
@@ -1178,7 +1289,7 @@ static void render_overlay_display(J2meUi *ui, const UiScene *scene)
                  en ? "Current output: %d × %d · %s" : "当前输出：%d × %d · %s",
                  view.rotated_width, view.rotated_height, settings_mode_label(settings->mode, en));
     }
-    ui_text_ellipsis(ui, x + 24.0f, y + h - 84.0f, FONT_CAPTION, PAL.mint, summary, w - 48.0f);
+    ui_text_ellipsis(ui, x + 24.0f, y + h - 74.0f, FONT_CAPTION, PAL.mint, summary, w - 48.0f);
     Hint hints[] = {
         { "十字键", text_zh_or_en(en, "选择", "Select") },
         { "左右 / A", text_zh_or_en(en, "更改", "Change") },
@@ -1203,7 +1314,7 @@ static void render_overlay_phone(J2meUi *ui, const UiScene *scene)
     ui_text(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted,
             text_zh_or_en(en, "选择模拟的手机键位与声音", "Choose the emulated phone layout and sound"));
 
-    float rx = x + 20.0f, rw = w - 40.0f, rows_y = y + 92.0f, row_h = 86.0f, gap = 6.0f;
+    float rx = x + 20.0f, rw = w - 40.0f, rows_y = y + 92.0f, row_h = 86.0f, gap = 10.0f;
     /* v1.5.21: the duplicate frame-rate row was removed - the frame cap is
      * edited in 显示设置 (display settings) only. */
     for (int i = 0; i < 2; ++i) {
@@ -1274,7 +1385,7 @@ static void render_overlay_mapping(J2meUi *ui, const UiScene *scene)
             text_zh_or_en(en, "仅影响游戏；模拟器菜单按键固定", "Games only · menus keep fixed controls"));
 
     const int visible = 8;
-    const float row_h = 38.0f, gap = 2.0f;
+    const float row_h = 37.0f, gap = 4.0f;
     float list_y = y + 92.0f;
     int first = logic_mapping_visible_first(logic, visible);
     for (int row = 0; row < visible; ++row) {
@@ -1324,7 +1435,7 @@ static void render_overlay_picker(J2meUi *ui, const UiScene *scene)
     ui_text_ellipsis(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted, subtitle, w - 48.0f);
 
     const int visible = 8;
-    const float row_h = 38.0f, gap = 2.0f;
+    const float row_h = 37.0f, gap = 4.0f;
     float list_y = y + 92.0f;
     int first = logic_picker_visible_first(logic, visible);
     int assigned = settings_selected_mapping(scene->settings, logic->mapping_focus);
@@ -1470,7 +1581,7 @@ static void render_overlay_program_menu(J2meUi *ui, const UiScene *scene)
     const char *subs_zh[] = { "将当前游戏加入收藏", "从收藏中移除当前游戏", "这个游戏专用的显示与按键设置",
                               "按名称或大小排列", "永久删除当前 JAR 文件", "关闭游戏菜单" };
     bool has_program = programs && programs->count > 0;
-    float rows_y = y + 92.0f, row_h = 52.0f, gap = 3.0f;
+    float rows_y = y + 92.0f, row_h = 50.0f, gap = 4.0f;
     for (int i = 0; i < 6; ++i) {
         bool disabled = !has_program && (i == 0 || i == 1 || i == 2 || i == 4);
         bool selected = logic->program_menu_focus == i;
@@ -1517,7 +1628,7 @@ static void render_overlay_game_config(J2meUi *ui, const UiScene *scene)
     ui_text_ellipsis(ui, x + 24.0f, y + 62.0f, FONT_CAPTION, PAL.muted, sub, w - 48.0f);
 
     float rx = x + 20.0f, rw = w - 40.0f;
-    float rows_y = y + 96.0f, row_h = 64.0f, gap = 6.0f;
+    float rows_y = y + 96.0f, row_h = 64.0f, gap = 8.0f;
     for (int i = 0; i < 3; ++i) {
         float ry = rows_y + i * (row_h + gap);
         bool selected = logic->game_config_focus == i;
@@ -1573,7 +1684,7 @@ static void render_overlay_program_sort(J2meUi *ui, const UiScene *scene)
     ui_text_bold(ui, x + 24.0f, y + 24.0f, FONT_TITLE, PAL.text, text_zh_or_en(en, "排列方式", "Sort order"));
     ui_text(ui, x + 25.0f, y + 66.0f, FONT_CAPTION, PAL.muted,
             text_zh_or_en(en, "选择游戏列表的排列顺序", "Choose how the game list is ordered"));
-    float rows_y = y + 104.0f, row_h = 52.0f, gap = 6.0f;
+    float rows_y = y + 104.0f, row_h = 52.0f, gap = 8.0f;
     for (int i = 0; i < PROGRAM_SORT_COUNT; ++i) {
         bool selected = logic->program_sort_focus == i;
         float ry = rows_y + i * (row_h + gap);
@@ -1623,11 +1734,14 @@ static void render_overlay_about(J2meUi *ui, const UiScene *scene)
     float h = fminf(464.0f, ui->vh - 16.0f);
     float x = (ui->vw - w) * 0.5f, y = (ui->vh - h) * 0.5f;
     overlay_panel(ui, x, y, w, h, 20.0f);
-    draw_logo(ui, x + 22.0f, y + 16.0f, 50.0f);
-    ui_text_bold(ui, x + 82.0f, y + 16.0f, FONT_TITLE, PAL.text, "EasyJ2me");
+    float icon_y = y + 16.0f;
+    draw_logo(ui, x + 22.0f, icon_y, 50.0f);
+    float about_title_h = ui_text_height(ui, FONT_TITLE, "EasyJ2me");
+    float about_title_y = icon_y + (50.0f - about_title_h) * 0.5f;
+    ui_text_bold(ui, x + 86.0f, about_title_y, FONT_TITLE, PAL.text, "EasyJ2me");
     char version[80];
     snprintf(version, sizeof(version), "v%s  ·  FreeJ2ME core", scene->version ? scene->version : "1.0.0");
-    ui_text(ui, x + 83.0f, y + 56.0f, FONT_CAPTION, PAL.faint, version);
+    ui_text(ui, x + 87.0f, about_title_y + about_title_h - 1.0f, FONT_CAPTION, PAL.faint, version);
     overlay_tag_right(ui, x + w - 22.0f, y + 22.0f, "ABOUT");
 
     const char *lines_en[] = {
@@ -1646,7 +1760,7 @@ static void render_overlay_about(J2meUi *ui, const UiScene *scene)
     };
     float ty = y + 104.0f;
     for (int i = 0; i < 5; ++i) {
-        ui_circle(ui, x + 28.0f, ty + 12.0f, 3.2f, PAL.accent);
+        ui_rect(ui, x + 24.0f, ty + 10.0f, 6.0f, 6.0f, PAL.accent);
         ty = ui_wrapped(ui, x + 42.0f, ty, w - 66.0f, FONT_CAPTION, PAL.muted, en ? lines_en[i] : lines_zh[i], 29.0f, false, 0.0f) + 4.0f;
     }
     if (scene->runtime_ready) {
@@ -1806,6 +1920,17 @@ void ui_shutdown(J2meUi *ui)
     if (ui->app_icon) {
         SDL_DestroyTexture((SDL_Texture *)ui->app_icon);
         ui->app_icon = NULL;
+    }
+    {
+        IconTexture *entry = (IconTexture *)ui->icons;
+        while (entry) {
+            IconTexture *next = entry->next;
+            if (entry->texture) SDL_DestroyTexture(entry->texture);
+            free(entry->path);
+            free(entry);
+            entry = next;
+        }
+        ui->icons = NULL;
     }
     if (ui->bg_cache) {
         SDL_DestroyTexture((SDL_Texture *)ui->bg_cache);

@@ -16,6 +16,7 @@ typedef struct Program {
     char path[EASYJ2ME_MAX_PATH];
     char rel_path[EASYJ2ME_MAX_PATH];
     char name[256];
+    char display_name[256];       /* MIDlet-1 name saved after the game was installed */
     char folder[128];
     long size;
 } Program;
@@ -40,6 +41,7 @@ typedef struct J2meUi {
     void *texts;                 /* cache list */
     int text_count;
     void *app_icon;              /* SDL_Texture* */
+    void *icons;                 /* IconTexture* cache for installed JAR icons */
     void *bg_cache;              /* SDL_Texture* cached background for (width,height) - v1.5.19 */
     int bg_cache_width;
     int bg_cache_height;
@@ -78,6 +80,7 @@ typedef struct UiScene {
     int library_first;            /* v0.1.7: first visible library row (sticky scroll) */
     const char *data_root;
     const char *default_data_root;
+    const char *installed_root;   /* <save_dir>/j2me-data: installed name/icon cache */
     const char *version;
     const char *toast;
     bool toast_visible;
@@ -113,6 +116,7 @@ void program_display_name(const char *filename, char *out, size_t out_size);
 
 /* Lifecycle. */
 bool ui_load_font(J2meUi *ui, const char *app_dir);
+bool ui_load_app_icon(J2meUi *ui, const char *app_dir);
 void ui_shutdown(J2meUi *ui);
 
 /* Screens. */

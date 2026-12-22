@@ -228,6 +228,8 @@ def compile_preview() -> Path:
         f"-I{ROOT / 'src'}", f"-I{sdl_inc}", *sources, str(sdl_dll), "-o", str(exe),
     ])
     shutil.copy2(sdl_dll, out_dir / "SDL2.dll")
+    # v0.3.0: the header/about mark is the real packaged app icon (app_dir/icon.png).
+    shutil.copy2(ROOT / "store" / "icon.png", out_dir / "icon.png")
     print(f"preview: {exe}")
     return exe
 

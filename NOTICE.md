@@ -18,7 +18,7 @@ third-party components, each under its own licence:
 - Gizlet Sans - `assets/fonts/GizletSans-Regular.ttf` is the game-text font and
   `assets/fonts/EasyJ2meSans.ttf` the smaller fallback UI subset (SIL Open Font License 1.1,
   see `assets/fonts/`).
-- stb_truetype - public domain / MIT (`src/stb_truetype.h`).
+- stb_truetype and stb_image - public domain / MIT (`src/stb_truetype.h`, `src/stb_image.h`).
 - Pinyin candidate ordering - the frequency ordering used by `PinyinTable.java` derives from
   the "3500常用汉字" list at https://github.com/elephantnose/characters; the pinyin readings are
   converted from pypinyin 0.56 (MIT, `licenses/pypinyin-MIT.txt`).
