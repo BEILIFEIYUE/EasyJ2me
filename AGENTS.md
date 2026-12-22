@@ -610,3 +610,14 @@ first release; do not promote to stable without the player's approval.  Never co
   Tests: 155 C checks; latest pinned check-project 0 errors/1 web warning.  Local gzl
   dist/dev.easyj2me-0.3.0-aarch64-unknown-linux-gnu-lite.gzl = 7,148,074 bytes,
   sha256 00E305FA27EF126E45561A19DF6D1238F8FCBB4CABA04C6242C21A6BDAE36643; Store dev not updated.
+
+- v0.3.0 formal release: another EasyMrp session had edited EasyJ2me concurrently and then reverted its
+  accidental rectangular UI edits (230a4ed -> 4b1e0ff).  The player paused that session and asked to restore
+  our 230a4ed changes: `git revert 4b1e0ff` created f2d2b73 whose tree is identical to 230a4ed (diff 0).  Rebuilt
+  host jars/preview/package: local gzl 7,148,267 bytes, sha256
+  2F780B28BCB539DEA22ABE01FFD98B8DAC8B22AAA7B5715123B186040B047D3B, version 0.3.0, 155 tests pass, check-project
+  0 errors.  Uploaded that package as v0.3.0-dev.19 (build #19), then promoted it to STABLE; previous stable is
+  v0.2.4-dev.17 (rollback tag available).  Verified via API: stable=0.3.0-dev.19, release status ready,
+  published 2026-12-22T13:44:03Z; stable install resolves tag v0.3.0-dev.19 and runtime-java 21.0.13.2;
+  Store package 7,149,225 bytes.  GitHub main was f2d2b73 when published; this release note is the next docs
+  commit (also tagged v0.3.0 on GitHub).
