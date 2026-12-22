@@ -379,8 +379,9 @@ bool host_start(const HostPaths *paths, HostStatus *status)
     int argc = 0;
     argv[argc++] = paths->java_bin;
     argv[argc++] = "-Xmx512m";
-    /* The JAR path travels as text; force UTF-8 so non-ASCII file names work
-     * whatever the launcher's locale is. */
+    /* The JAR path travels as text; force UTF-8.  -Dsun.jnu.encoding is only a
+     * best-effort for older JREs: OpenJDK 21 takes the filename encoding from
+     * the locale, so the POSIX child also sets LC_ALL=C.UTF-8 below. */
     argv[argc++] = "-Dfile.encoding=UTF-8";
     argv[argc++] = "-Dsun.jnu.encoding=UTF-8";
     /* v0.3.0: the shared runtime-java (OpenJDK 21) is used headlessly; the
@@ -457,6 +458,12 @@ bool host_start(const HostPaths *paths, HostStatus *status)
         /* v0.3.0: runtime-java expects JAVA_HOME to point at its mount; this
          * also lets a MIDlet or JDK tool find the same runtime. */
         if (paths->java_home[0]) setenv("JAVA_HOME", paths->java_home, 1);
+        /* v0.3.0 fix: OpenJDK 21 ignores -Dsun.jnu.encoding and derives the
+         * filename encoding from the locale.  Gizlet OS starts apps in a
+         * C/POSIX locale, which made non-ASCII paths (j2me-data/<game>)
+         * throw InvalidPathException.  glibc has C.UTF-8 built in. */
+        setenv("LC_ALL", "C.UTF-8", 1);
+        setenv("LANG", "C.UTF-8", 1);
         execv(paths->java_bin, argv);
         {
             char failure[1024];

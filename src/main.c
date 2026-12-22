@@ -1024,7 +1024,12 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
      * other non-ASCII name under /home/EasyJ2me looks missing to java.io.File.
      * Hand the JVM an ASCII-only symlink in the session folder instead: the
      * kernel resolves the target's raw bytes, whatever the locale is.  The
-     * original path stays in host.log's header for diagnostics. */
+     * original path stays in host.log's header for diagnostics.
+     * v0.3.0 fix: OpenJDK 21 also stopped honouring -Dsun.jnu.encoding, so the
+     * Chinese j2me-data/<game> directory itself made RecordStore's Paths.get()
+     * throw InvalidPathException ("unmappable characters").  Work and data
+     * directories get ASCII symlinks too; host.c additionally forces a UTF-8
+     * locale for the JVM child. */
     char jar_arg[MAX_PATH_LEN];
     snprintf(jar_arg, sizeof(jar_arg), "%s", jar_path);
 #ifndef _WIN32
@@ -1033,6 +1038,28 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
         join_path(alias, sizeof(alias), media, "game.jar");
         unlink(alias);
         if (symlink(jar_arg, alias) == 0) snprintf(jar_arg, sizeof(jar_arg), "%s", alias);
+    }
+#endif
+    char work_arg[MAX_PATH_LEN];
+    snprintf(work_arg, sizeof(work_arg), "%s", jar_path);
+    {
+        char *cut = strrchr(work_arg, '/');
+        char *cutb = strrchr(work_arg, '\\');
+        if (cutb && (!cut || cutb > cut)) cut = cutb;
+        if (cut) *cut = '\0';
+    }
+    char data_arg[1024];
+    app_game_data_dir(app, jar_path, data_arg, sizeof(data_arg));
+    ensure_dir(data_arg);
+#ifndef _WIN32
+    {
+        char alias[MAX_PATH_LEN];
+        join_path(alias, sizeof(alias), media, "game-work");
+        unlink(alias);
+        if (symlink(work_arg, alias) == 0) snprintf(work_arg, sizeof(work_arg), "%s", alias);
+        join_path(alias, sizeof(alias), media, "game-data");
+        unlink(alias);
+        if (symlink(data_arg, alias) == 0) snprintf(data_arg, sizeof(data_arg), "%s", alias);
     }
 #endif
 
@@ -1045,19 +1072,8 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     snprintf(paths.java_opts, sizeof(paths.java_opts), "%s", getenv("EASYJ2ME_JAVA_OPTS") ? getenv("EASYJ2ME_JAVA_OPTS") : "");
     snprintf(paths.media_dir, sizeof(paths.media_dir), "%s", media);
     /* v0.1.7: WORK is the installed game's folder (the jar directory). */
-    snprintf(paths.work_dir, sizeof(paths.work_dir), "%s", jar_path);
-    {
-        char *cut = strrchr(paths.work_dir, '/');
-        char *cutb = strrchr(paths.work_dir, '\\');
-        if (cutb && (!cut || cutb > cut)) cut = cutb;
-        if (cut) *cut = '\0';
-    }
-    {
-        char game_data[1024];
-        app_game_data_dir(app, jar_path, game_data, sizeof(game_data));
-        ensure_dir(game_data);
-        snprintf(paths.data_dir, sizeof(paths.data_dir), "%s", game_data);
-    }
+    snprintf(paths.work_dir, sizeof(paths.work_dir), "%s", work_arg);
+    snprintf(paths.data_dir, sizeof(paths.data_dir), "%s", data_arg);
     snprintf(paths.jar_path, sizeof(paths.jar_path), "%s", jar_arg);
     paths.lcd_width = settings_screen_width(app_cur_settings(app)->screen_size);
     paths.lcd_height = settings_screen_height(app_cur_settings(app)->screen_size);

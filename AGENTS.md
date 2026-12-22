@@ -570,3 +570,20 @@ first release; do not promote to stable without the player's approval.  Never co
   response lists its runtime dependency as github.com/gizlet/runtime-java id io.gizlet.runtime-java version
   21.0.13.2 (mount_names are the legacy zulu17/jre17 names), Store package 7,080,699 bytes.  At that time the
   stable channel was v0.2.4-dev.17 (promoted by the player separately), so stable did not get v0.3.0.
+
+- v0.3.0 local Chinese-path fix (version unchanged, NOT uploaded): on-device screenshot for 东方江湖 under
+  runtime-java 21 showed `MIDlet construction failed: ExceptionInInitializerError -> InvalidPathException:
+  Malformed input or input contains unmappable characters: /run/gizlet/profile/apps/dev.easyj2me/j2me-data/东方江湖`.
+  Root cause: JDK 21 ignores `-Dsun.jnu.encoding=UTF-8` (verified on Windows Temurin 21: property stays GBK),
+  taking filename encoding from the process locale instead; Gizlet OS runs the app in C/POSIX, so non-ASCII
+  paths and RecordStore `Paths.get()` fail.  Fix: host.c POSIX child now sets `LC_ALL=C.UTF-8` and
+  `LANG=C.UTF-8` before execv (glibc has C.UTF-8 built in); main.c host_launch additionally creates ASCII
+  symlinks `<session>/game-work` and `<session>/game-data` pointing at the real (possibly Chinese) installed
+  jar folder / j2me-data folder (like the existing game.jar symlink) and passes those aliases in WORK/DATA.
+  Java then builds RecordStore/user.dir paths from ASCII roots; `-Dsun.jnu.encoding` stays best-effort for
+  older JREs.  Windows preview cannot reproduce the exact Chinese filename end-to-end (native Windows
+  findfirst path is ANSI, screenshot showed mojibake and "无法复制到 j2me-data"); the locale premise was
+  verified from JDK 21's properties.  155 C tests pass; local rebuilt gzl
+  dist/dev.easyj2me-0.3.0-aarch64-unknown-linux-gnu-lite.gzl = 7,080,229 bytes,
+  sha256 F1A06F8AE40DDCF0359E36FFA7A11CA618A2BEDDA8EBD9E67AA7337ED6D4EDC3, manifest version 0.3.0 and
+  runtimes runtime-java.  Store dev remains v0.3.0-dev.18 (not updated this round).
