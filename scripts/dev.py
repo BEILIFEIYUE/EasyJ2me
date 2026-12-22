@@ -11,7 +11,7 @@ Commands:
 
 Environment overrides:
   ZIG              path to zig 0.13.x (C compiler for aarch64 and x86_64-windows-gnu)
-  JAVA_HOME / JAVAC JDK 8 (kept for FreeJ2ME's Java 8 bytecode)
+  JAVA_HOME / JAVAC JDK 8 (build-time only; FreeJ2ME class files target Java 8)
   VERSION          optional version override for packaging (default: gizlet.toml)
 """
 from __future__ import annotations
@@ -37,7 +37,6 @@ TEST_SOURCES = ["settings.c", "layout.c", "logic.c"]
 FREEJ2ME_SRC = ROOT / "freej2me-master" / "src"
 OVERRIDE_JAVA = ROOT / "src" / "java"
 API_JAVA = ROOT / "api"
-JRE_AARCH64 = ROOT / ".tools" / "jre8-aarch64"
 
 
 def _first_existing(candidates: list[Path | None]) -> Path | None:
@@ -75,14 +74,6 @@ def find_jdk() -> Path:
     if not found:
         raise SystemExit("JDK 8 was not found. Set JAVA_HOME to a JDK 8 directory.")
     return found
-
-
-def find_jre_aarch64() -> Path:
-    found = _first_existing([JRE_AARCH64, ROOT / ".tools" / "jre8-aarch64"])
-    if found:
-        for candidate in sorted(found.glob("zulu*/bin/java")):
-            return candidate.parent.parent
-    raise SystemExit("The aarch64 JRE 8 was not found under .tools/jre8-aarch64.")
 
 
 def find_sdl_include() -> Path:
@@ -286,7 +277,7 @@ def _stage_common(stage: Path) -> None:
 
 
 def build_manifest(spec: dict, package: dict, version: str) -> dict:
-    """Schema 1 manifest: a native app that carries its own Java 8 runtime."""
+    """Schema 3 manifest: native app using the shared runtime-java package."""
     manifest = {
         "schema": 3,
         "kind": "app",
@@ -304,127 +295,10 @@ def build_manifest(spec: dict, package: dict, version: str) -> dict:
     for key in ("names", "description", "descriptions", "color"):
         if key in spec:
             manifest[key] = spec[key]
+    # v0.3.0: shared runtime dependencies (github.com/gizlet/runtime-java).
+    if package.get("runtimes"):
+        manifest["runtimes"] = package["runtimes"]
     return manifest
-
-
-def find_base_runtime() -> Path | None:
-    """Locates the OpenJDK 8 aarch64 runtime to bundle (bin/java must exist)."""
-    env = os.environ.get("EASYJ2ME_JRE8")
-    candidates = [Path(env)] if env else []
-    candidates += [
-        ROOT / "assets" / "base" / "java-8",
-        ROOT / ".tools" / "jre8-aarch64" / "zulu8.98.0.201-ca-jre8.0.514-linux_aarch64",
-    ]
-    for pattern in ("jre8-aarch64/*", "jre8-aarch64/*/*"):
-        candidates += sorted((ROOT / ".tools").glob(pattern))
-    for candidate in candidates:
-        if candidate and (candidate / "bin" / "java").is_file():
-            return candidate
-    return None
-
-
-# v0.2.1: size optimisation of the bundled runtime -------------------------
-# The JRE is 86% of the .gzl.  Three safe reductions, all done at packaging
-# time (nothing changes for the running JVM):
-#  * every lib/**/*.jar is shipped as *.jar.pack.gz (JDK 8 Pack200, roughly
-#    3x smaller than deflate); the app's first-launch extraction runs the
-#    bundled unpack200 to turn them back into regular jars;
-#  * JRE parts never used by EasyJ2me (headless MIDlet host: no X11, no debug
-#    agents, no Nashorn JFR, ...) are left out;
-#  * libjvm.so's symbol table / strings are stripped (the VM does not need them).
-JRE_PRUNE_PREFIXES = (
-    "lib/jfr/", "lib/management/",
-)
-JRE_PRUNE_FILES = (
-    "lib/ext/nashorn.jar", "lib/jfr.jar", "bin/jfr",
-    "lib/aarch64/libjdwp.so", "lib/aarch64/libdt_socket.so", "lib/aarch64/libhprof.so",
-    "lib/aarch64/libjava_crw_demo.so", "lib/aarch64/libinstrument.so", "lib/aarch64/libmanagement.so",
-    "lib/aarch64/libsplashscreen.so", "lib/aarch64/libawt_xawt.so", "lib/aarch64/libjawt.so",
-    "lib/aarch64/libnpt.so", "lib/aarch64/libjsound.so", "lib/aarch64/libjsoundalsa.so",
-    "lib/aarch64/libj2pkcs11.so", "lib/ext/jaccess.jar", "lib/aarch64/libj2pcsc.so",
-    "lib/aarch64/libj2gss.so", "lib/aarch64/libjaas_unix.so", "lib/ext/zipfs.jar",
-    "lib/aarch64/libsctp.so", "lib/management-agent.jar",
-    "bin/tnameserv", "bin/orbd", "bin/keytool", "bin/policytool", "bin/rmiregistry",
-    "bin/servertool", "bin/jjs", "bin/rmid", "bin/pack200",
-    "lib/security/blacklisted.certs",
-)
-
-
-def _jre_pruned(rel: str) -> bool:
-    return rel in JRE_PRUNE_FILES or any(rel.startswith(p) for p in JRE_PRUNE_PREFIXES)
-
-
-def find_jdk_tool(name: str) -> Path:
-    """Finds pack200/unpack200 in the JDK 8 used for javac."""
-    jdk = find_jdk()
-    for filename in (name + ".exe", name):
-        candidate = jdk / "bin" / filename
-        if candidate.is_file():
-            return candidate
-    which = shutil.which(name)
-    if which:
-        return Path(which)
-    raise SystemExit(f"JDK 8 tool {name} was not found; a JDK 8 installation is required for packaging")
-
-
-def build_jre_archive(jre: Path, output: Path) -> None:
-    """Writes a reproducible gzip tar holding the Pack200-optimised JRE under jre/."""
-    import tarfile
-
-    pack200 = find_jdk_tool("pack200")
-    zig = find_zig()
-    work = BUILD / "_jre_pack"
-    if work.exists():
-        shutil.rmtree(work)
-    work.mkdir(parents=True)
-    wanted = [jre / "bin", jre / "lib", jre / "release", jre / "LICENSE",
-              jre / "ASSEMBLY_EXCEPTION", jre / "THIRD_PARTY_README"]
-    packed = pruned = stripped = 0
-    with tarfile.open(output, "w:gz", compresslevel=9) as archive:
-        for item in wanted:
-            if not item.exists():
-                continue
-            for path in sorted([item, *item.rglob("*")]):
-                rel = path.relative_to(jre).as_posix()
-                if path.is_file() and _jre_pruned(rel):
-                    pruned += 1
-                    continue
-                if path.is_file():
-                    mode = 0o755 if (path.stat().st_mode & 0o111) or path.name in ("java", "unpack200") else 0o644
-                    stored = path
-                    arc = rel
-                    if rel.startswith("lib/") and rel.endswith(".jar"):
-                        stored = work / (rel.replace("/", "_") + ".pack.gz")
-                        subprocess.run([str(pack200), "--effort=9", "--segment-limit=-1",
-                                        str(stored), str(path)], check=True)
-                        arc = rel + ".pack.gz"
-                        packed += 1
-                    elif rel == "lib/aarch64/server/libjvm.so":
-                        stored = work / "libjvm.so"
-                        subprocess.run([str(zig), "objcopy", "--strip-all", str(path), str(stored)],
-                                       check=True)
-                        stripped += 1
-                    info = archive.gettarinfo(str(stored), arcname="jre/" + arc)
-                    info.uid = 0
-                    info.gid = 0
-                    info.uname = "root"
-                    info.gname = "root"
-                    info.mtime = 1700000000
-                    info.mode = mode
-                    with stored.open("rb") as handle:
-                        archive.addfile(info, handle)
-                else:
-                    info = archive.gettarinfo(str(path), arcname="jre/" + rel)
-                    info.uid = 0
-                    info.gid = 0
-                    info.uname = "root"
-                    info.gname = "root"
-                    info.mtime = 1700000000
-                    info.mode = 0o755
-                    archive.addfile(info)
-    shutil.rmtree(work, ignore_errors=True)
-    print(f"runtime/jre.tar.gz: {output.stat().st_size} bytes (from {jre}; pack200={packed}, "
-          f"pruned={pruned}, stripped={stripped})")
 
 
 def write_checksums(stage: Path) -> None:
@@ -451,12 +325,6 @@ def package_command(args: list[str]) -> int:
         if not required.is_file():
             raise SystemExit(f"missing {required}; run `dev.py jars` and `dev.py sample` first")
 
-    base_runtime = find_base_runtime()
-    if base_runtime is None:
-        raise SystemExit(
-            "OpenJDK 8 aarch64 JRE not found. Put bin/java under one of .tools/jre8-aarch64/* "
-            "or assets/base/java-8, or set EASYJ2ME_JRE8 to the JRE directory.")
-
     stage_root = BUILD / "package"
     if stage_root.exists():
         shutil.rmtree(stage_root)
@@ -466,39 +334,21 @@ def package_command(args: list[str]) -> int:
     for path in sorted((ROOT / "assets" / "fonts").iterdir()):
         if path.is_file() and path.name != "EasyJ2meSans.ttf":
             shutil.copy2(path, stage_root / "assets" / "fonts" / path.name)
-    for note in ("FreeJ2ME-GPL-3.0.txt", "Fonts-NOTICE.txt", "Atkinson-OFL.txt", "Noto-OFL.txt"):
+    for note in ("FreeJ2ME-GPL-3.0.txt", "Fonts-NOTICE.txt", "Atkinson-OFL.txt", "Noto-OFL.txt",
+                 "pypinyin-MIT.txt"):
         src_note = ROOT / "licenses" / note
         if src_note.is_file():
             shutil.copy2(src_note, stage_root / "licenses" / note)
-    for note in sorted((ROOT / "licenses" / "runtime-java8").glob("*")):
-        if note.is_file():
-            shutil.copy2(note, stage_root / "licenses" / note.name)
     shutil.copy2(ROOT / "assets" / "fonts" / "EasyJ2meSans.ttf", stage_root / "assets" / "fonts" / "EasyJ2meSans.ttf")
 
-    # runtime/jre.tar.gz = the bundled OpenJDK 8 (aarch64) runtime.  The app
-    # unpacks it into its save directory on first launch and runs the FreeJ2ME
-    # host on it, so no system JVM is needed.
+    # v0.3.0: no bundled OpenJDK 8.  The app declares the shared Gizlet
+    # runtime github.com/gizlet/runtime-java (OpenJDK 21) in gizlet.toml; the
+    # Store installs it once and Gizlet OS mounts it for the app.  Only the
+    # host jars remain app-local.
     runtime_dir = stage_root / "runtime"
     runtime_dir.mkdir(parents=True, exist_ok=True)
-    jre_source = base_runtime
-    # The FULL runtime is the default: the trimmed JRE lacked pieces some JARs
-    # need (AWT natives, fonts, JS engine, ...), and v1.4.0 is the first build
-    # that ships the complete OpenJDK 8 runtime.  Set EASYJ2ME_TRIM_JRE=1 to
-    # build the old trimmed JRE instead.
-    if os.environ.get("EASYJ2ME_TRIM_JRE") == "1":
-        trimmed = BUILD / "jre8-trimmed"
-        sys.path.insert(0, str(ROOT / "scripts"))
-        import trim_jre  # noqa: PLC0415
-        before, after = trim_jre.trim(base_runtime, trimmed)
-        print(f"trimmed JRE: {before / 1048576:.1f} MiB -> {after / 1048576:.1f} MiB")
-        jre_source = trimmed
-    else:
-        print("bundling the full (untrimmed) JRE")
-    build_jre_archive(jre_source, runtime_dir / "jre.tar.gz")
     shutil.copy2(host_jar, runtime_dir / "easyj2me-host.jar")
     shutil.copy2(api_jar, runtime_dir / "j2me-cli.jar")
-    if (runtime_dir / "jre.tar.gz").stat().st_size < 10 * 1024 * 1024:
-        raise SystemExit("runtime/jre.tar.gz looks too small; check the OpenJDK 8 source tree")
 
     manifest = build_manifest(spec, package, version)
     (stage_root / "manifest.json").write_text(

@@ -30,9 +30,9 @@ corners; `scripts/icon_design.py` is the old fallback when no `store/icon.png` e
 | Part | Location | Notes |
 | --- | --- | --- |
 | Native front end (C11 + SDL2) | `src/main.c`, `src/ui.c`, `src/host.c`, `src/settings.c`, `src/logic.c`, `src/layout.c`, `src/utf8.c` | Gamepad-first library, menus, display scaling, audio output and the host lifecycle. |
-| FreeJ2ME core (Java 8) | `freej2me-master/src`, `api/` (MIDP/CLDC/Nokia/ASM classes) | The MIDlet runtime. `src/java/` and the EasyJ2me changes in `freej2me-master/` and `api/` are listed in `THIRD_PARTY_NOTICES.md`. |
+| FreeJ2ME core | `freej2me-master/src`, `api/` (MIDP/CLDC/Nokia/ASM classes) | The MIDlet runtime. `src/java/` and the EasyJ2me changes in `freej2me-master/` and `api/` are listed in `THIRD_PARTY_NOTICES.md`. |
 | Overrides | `src/java/org/recompile/mobile/MIDletLoader.java`, `PlatformPlayer.java`, `src/java/org/recompile/freej2me/EasyJ2meHost.java`, `src/java/javafx/scene/canvas/WritableImage.java` | See "Porting notes" below. |
-| Bundled Java runtime | generated `runtime/jre.tar.gz` (OpenJDK 8 aarch64 JRE, ~106 MiB unpacked; built by `dev.py package`, not stored in this source repo) | Pack200-compressed jars, unpacked into the save directory on first launch; the app never needs a system JVM. The full JRE is bundled because some JARs need parts the old trimmed JRE lacked. |
+| Shared Java runtime | `runtimes = ["github.com/gizlet/runtime-java"]` in `gizlet.toml` | Not bundled since v0.3.0. Gizlet OS installs the shared OpenJDK 21 LTS runtime once and exposes its mount in `GIZLET_RUNTIMES_JSON`; the app runs `<path>/bin/java`. For previews set `EASYJ2ME_JAVA` to a JDK 21 `java`. |
 | Demo MIDlet | `sample/BeanSaga.java` → `runtime/demo/BeanSaga.jar` | An original endless jumper written for this project; shipped as a legal, playable demo. |
 | Build scripts | `scripts/dev.py`, `scripts/make_frame_png.py`, `scripts/make_art.py`, `scripts/subset_font.py` | Test, build, capture and package. |
 
@@ -83,10 +83,11 @@ sends real arrow keys.  Settings live in `settings.ini` under the profile's save
    headless Gizlet runtime has no JavaFX.  A tiny `javafx.scene.canvas.WritableImage` stub keeps the
    same host jar runnable on both.
 6. **Build.**  `zig cc -target aarch64-linux-gnu.2.36` builds `bin/easy-j2me` from the seven C
-   sources with only SDL2 as a dynamic dependency (from Runtime 1).  `runtime/jre.tar.gz` carries an
-   OpenJDK 8 aarch64 JRE; the first launch unpacks it into `<save_dir>/jre` (marked with
-   `.easyj2me-jre8-v3`) and the FreeJ2ME host runs on it.  No browser (web) package exists: the
-   FreeJ2ME core needs a JVM, which the web player does not provide.
+   sources with only SDL2 as a dynamic dependency (from Runtime 1).  Since v0.3.0 no JRE is
+   bundled: `gizlet.toml` declares the shared `github.com/gizlet/runtime-java` (OpenJDK 21 LTS)
+   and the host resolves its mount from `GIZLET_RUNTIMES_JSON` (a preview can set
+   `EASYJ2ME_JAVA` instead).  No browser (web) package exists: the FreeJ2ME core needs a JVM,
+   which the web player does not provide.
 7. `scripts/squashfs.py` (pure-Python SquashFS 4.0 writer/reader with a round-trip test) is kept as
    a packaging utility for SquashFS payloads; the published app does not need one.
 8. **Face buttons.**  Since the Gizlet OS update SDL's south button is the physical **A** and the
@@ -109,7 +110,7 @@ variables: `ZIG`, `JAVA_HOME` (a JDK 8 for compiling the host), `SDL2_INCLUDE`, 
 
 ## When a game does not start
 
-The bundled Java host writes its stdout/stderr to `<save_dir>/session/host.log`; if it exits before its
+The Java host writes its stdout/stderr to `<save_dir>/session/host.log`; if it exits before its
 first frame, the failing message (for example a JVM error or a missing library) is appended to the
 "Java runtime did not start" toast and the full log is copied to `<save_dir>/host.log`. Send that
 text when reporting a launch failure.
@@ -119,27 +120,26 @@ non-ASCII game file names do not depend on the JVM's filename charset.
 ## Verification status
 
 - **Unit tests:** 155 pure-C checks pass (`settings.c`, `layout.c`, `logic.c`).
-- **Desktop full-stack test:** the Windows preview launched the bundled demo through the unpacked
-  runtime, returned to the library on exit, and produced the Store captures in `store/`.
-- **Packaging:** `check-project.py` reports 0 errors; the `.gzl` carries `bin/easy-j2me`,
-  `runtime/jre.tar.gz` (Pack200-compressed OpenJDK 8 JRE, ~18 MB), the host jars, the fonts and
-  licences (about 25.4 MB total since v0.2.1).
-- **Bundled runtime on the desktop:** launched with only `runtime/` beside the binary and no
-  `EASYJ2ME_JAVA`, the preview unpacked the JRE on first launch and ran the demo on it.
+- **Desktop full-stack test:** the Windows preview launched the IME test MIDlet and real games
+  through OpenJDK 21, including a run that resolved the runtime path only from
+  `GIZLET_RUNTIMES_JSON`.
+- **Packaging:** `check-project.py` reports 0 errors; the `.gzl` carries `bin/easy-j2me`, the two
+  host jars, the fonts and licences.  Since v0.3.0 it does not contain a JRE; Gizlet OS supplies
+  the shared `runtime-java` package.
 - **Real handheld:** the first package is published as a development build; A/B feel, frame pacing,
   sound and per-game compatibility on the physical R36S still need on-device play testing.
 
-At the time of this source import: stable channel `v0.2.3-dev.16`, dev channel `v0.2.4-dev.17`.
-See `AGENTS.md` for the detailed per-version changelog, including the v0.2.1 size reduction,
-v0.2.2 MIDI/WAV audio fixes and v0.2.3–v0.2.4 text input and library X-key changes.
+Current version at the time of this source update: v0.3.0 (shared runtime-java). See `AGENTS.md`
+for the detailed per-version changelog, including the v0.2.1 size reduction, v0.2.2 MIDI/WAV
+audio fixes, v0.2.3–v0.2.4 text input/library X-key changes and the v0.3.0 runtime switch.
 
 ## Credits and licences
 
 - EasyJ2me: GPL-3.0-only (see `LICENSE`).
 - FreeJ2ME runtime and MIDP/CLDC classes: GPL-3.0-only, by David Richardson (Recompile) and Saket
   Dandawate (Hex) and contributors; details in `THIRD_PARTY_NOTICES.md` and `licenses/`.
-- Bundled Java runtime: Eclipse Temurin / OpenJDK 8 aarch64 (GPL-2.0 with the Classpath Exception,
-  `licenses/LICENSE`, `licenses/THIRD_PARTY_README`).
+- Shared Java runtime: Gizlet's `github.com/gizlet/runtime-java` package (OpenJDK 21 LTS JRE,
+  GPL-2.0-only WITH Classpath-exception-2.0) — installed by Gizlet OS, not bundled here.
 - UI font: GizletSans subset bundled for fallback, see `assets/fonts/NOTICE.txt`.
 - Pinyin data: pypinyin 0.56 (MIT, `licenses/pypinyin-MIT.txt`) with the frequency ordering list
   from <https://github.com/elephantnose/characters> — see `THIRD_PARTY_NOTICES.md`.

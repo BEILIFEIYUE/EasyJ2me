@@ -58,12 +58,16 @@ Scripted captures support the pad: `u`/`d`/`l`/`r` press, `x-` releases, so
 
 ## Protocol between the native front end and the Java host
 
-`src/host.c` starts `java -Xmx512m -cp <host.jar>:<api.jar> org.recompile.freej2me.EasyJ2meHost`
-with the working directory set to `<save_dir>/session` and stdout on a pipe.  The launcher is the
-**bundled** one: first launch unpacks `runtime/jre.tar.gz` into `<save_dir>/jre` (marker
-`.easyj2me-jre8-v3`) with `tar`, then uses `<save_dir>/jre/bin/java`.  `EASYJ2ME_JAVA`, `JAVA_HOME`,
-`GIZLET_TOOLSET_*`, `PATH` and `<app_dir>/runtime/jre` are only fallbacks, so the app never depends
-on a system JVM.
+`src/host.c` starts `java -Xmx512m -Djava.awt.headless=true -cp <host.jar>:<api.jar>
+org.recompile.freej2me.EasyJ2meHost` with the working directory set to `<save_dir>/session`.
+**v0.3.0: no bundled JRE.**  `gizlet.toml`'s `[[packages]]` declares
+`runtimes = ["github.com/gizlet/runtime-java"]`; Gizlet OS installs/mounts that shared OpenJDK 21
+LTS runtime read-only and describes it in `GIZLET_RUNTIMES_JSON`
+(`[{"id":"io.gizlet.runtime-java","mount_names":[...],"path":"..."}]`).  `runtime_java_mount_path()` in
+main.c parses the JSON and `app_resolve_java()` uses `<path>/bin/java` (also sets JAVA_HOME for the
+Java child).  Resolution order is `EASYJ2ME_JAVA` (workstation override), `GIZLET_RUNTIMES_JSON`,
+`JAVA_HOME`, `GIZLET_TOOLSET_*`, `PATH`; the old `<app_dir>/runtime/jre` fallback and bundle
+extraction are gone.  The app no longer ships `runtime/jre.tar.gz`.
 On the device the host jars ship inside the `.gzl` (`runtime/bin`), while the game library
 default lives at `/media/tf1/EasyJ2me` (TF card, created when missing and used if writable);
 an existing `/media/tf1/EasyJ2me` is accepted even if only readable (a TF folder made by root/PC);
@@ -123,14 +127,15 @@ only).
 
 ## Packaging
 
-- `gizlet.toml`: `id = "dev.easyj2me"`, `hosted = "gizlet.io/beilifeiyue/easyj2me"`,
-  `entry = "bin/easy-j2me"`, `category = "game"`, `subcategories = ["emulator"]`; no `runner`,
-  `runtimes` or `payload` (the Java runtime is bundled, not mounted).
+- `gizlet.toml`: `id = "dev.easyj2me"`, `hosted = "gizlet.io/beilifeiyue/ej2me"`,
+  `entry = "bin/easy-j2me"`, `category = "game"`, `subcategories = ["emulator"]`; no `runner` or
+  `payload`; v0.3.0 declares `runtimes = ["github.com/gizlet/runtime-java"]` on its only package.
 - `scripts/dev.py package` builds the aarch64 binary (`zig cc -target aarch64-linux-gnu.2.36`, only
-  SDL2 linked), stages `bin/easy-j2me`, `apps/j2me/BeanSaga.jar`, fonts, licences and the host jars
-  (`runtime/easyj2me-host.jar`, `runtime/j2me-cli.jar`) and `runtime/jre.tar.gz` (OpenJDK 8 from
-  `.tools/jre8-aarch64/*`, override with `EASYJ2ME_JRE8`), and writes
-  `dist/dev.easyj2me-<version>-aarch64-unknown-linux-gnu-lite.gzl` (~33 MiB).
+  SDL2 linked), stages `bin/easy-j2me`, fonts, licences and the host jars
+  (`runtime/easyj2me-host.jar`, `runtime/j2me-cli.jar`), copies `runtimes` into manifest.json and
+  writes `dist/dev.easyj2me-<version>-aarch64-unknown-linux-gnu-lite.gzl` (no JRE since v0.3.0;
+  the .gzl is only a few MB).  The old bundled-OpenJDK8 helpers/find_base_runtime/build_jre_archive
+  were removed from dev.py.
 - Icon: the hand-made `assets/icon-user.png` / `store/icon.png` (orange gradient tile, dark navy coffee-cup
   glyph directly on the tile, navy "EasyJ2me" underneath; full-bleed 512x512 RGB PNG).  `scripts/make_art.py`
   reads `store/icon.png` for the cover/preview sizes and `draw_logo()` in `ui.c` draws the same mark.
@@ -164,14 +169,14 @@ only).
   `FONT_HEADER=40`; `ui_text`/`ui_text_width` enforce the 24 px floor at 640x480 and the layouts
   are sized for it (library rows 60 px, two-line hint footer, full-height 608 px overlays).
   After adding UI strings run `scripts/subset_font.py` so the bundled font has the glyphs.
-- Packaging bundles the FULL OpenJDK 8 runtime by default (`dev.py package` copies the whole JRE
-  from `.tools/jre8-aarch64`: 106 MiB unpacked, `runtime/jre.tar.gz` ~40 MiB, .gzl ~41 MiB).
-  The player asked for the complete runtime core in v1.4.1 because some JARs cannot run on the
-  trimmed JRE.  `scripts/trim_jre.py` + `EASYJ2ME_TRIM_JRE=1` still builds the old trimmed JRE
-  (33 MiB .gzl) but is NOT the default; it dropped things such as libawt.so (ColorModel
-  UnsatisfiedLinkError) — never ship that to players again without a good reason.
-  Bump `BUNDLE_MARKER` whenever runtime/jre.tar.gz changes: v1.4.1 uses `.easyj2me-jre8-v3`, so
-  devices that had unpacked the trimmed v2 JRE re-extract the full one on first launch.
+- v0.3.0: the bundled OpenJDK 8 runtime was removed.  The app depends on the official shared
+  `github.com/gizlet/runtime-java` (OpenJDK 21 LTS JRE, Gizlet OS 0.11.9+), installed once by
+  Gizlet OS and exposed via `GIZLET_RUNTIMES_JSON`.  The old `EASYJ2ME_TRIM_JRE`/`EASYJ2ME_JRE8`
+  packaging paths, BUNDLE_MARKER and extracted `<save_dir>/jre` are obsolete; `scripts/trim_jre.py`
+  is left only as legacy unused source.  Runtime error/about texts and `licenses/runtime-java8/`
+  are updated/removed accordingly.  Windows preview tests with a JDK 21 JRE (Temurin 21.0.13.1)
+  passed for the IME TextBox, 剑齿虎之怒 and CS狙击精英, including a run resolving the JRE path from
+  GIZLET_RUNTIMES_JSON alone.
 - The `.gzl` zip must not contain symlinks; all files are regular files inside the zip.
   `check-project.py` must report 0 errors before publishing; `scripts/dev.sh` is the documented entry.
 
@@ -538,3 +543,27 @@ first release; do not promote to stable without the player's approval.  Never co
   So the old all-tab X refresh itself worked and is unchanged; the issue was that on Favorites/History it did a
   pointless rescan (old behaviour) instead of the requested actions. gzl 25,409,628 bytes; version 0.2.4 uploaded
   to DEV only - stable remains the promoted v0.2.3-dev.16.
+
+- v0.3.0 (shared runtime-java, no bundled JRE): user supplied https://gizlet.io/blog/skill-for-agents and asked
+  to stop bundling OpenJDK 8 and use the new system-installable runtime.  Read current gizlet-dev runtimes docs
+  (skill main 410690da2a494f1ee5da2aa7788f4df0f076fb70): official support-only runtime is
+  `github.com/gizlet/runtime-java` (package `io.gizlet.runtime-java`, OpenJDK 21 LTS JRE, Gizlet OS 0.11.9+ / Runtime 1).
+  `gizlet.toml`: version 0.3.0, package `runtimes = ["github.com/gizlet/runtime-java"]` (support only, no runner).
+  `scripts/dev.py`: manifest builder copies package.runtimes; find_base_runtime/JRE_PRUNE*/build_jre_archive and
+  all JRE staging removed; package carries only bin, host jars, fonts, licenses and is ~7.08 MB.  main.c:
+  removed BUNDLE_MARKER/extract_bundled_runtime/prefer_bundled_java and App.bundled_java/bundle_error_kind;
+  added json_object_string/runtime_java_mount_path to read `GIZLET_RUNTIMES_JSON` (array entries id/mount_names/path,
+  match id `io.gizlet.runtime-java` or source key), `app_resolve_java` order is EASYJ2ME_JAVA -> GIZLET_RUNTIMES_JSON
+  -> JAVA_HOME -> GIZLET_TOOLSET_* -> PATH; `java_home_from_bin` sets HostPaths.java_home; host.c adds
+  `-Djava.awt.headless=true` and exports JAVA_HOME to the child.  UI/about texts say shared OpenJDK 21;
+  README/NOTICE/THIRD_PARTY_NOTICES updated, `licenses/runtime-java8/` deleted; `licenses/pypinyin-MIT.txt` stays.
+  `scripts/subset_font.py` was rerun because the new "共享" glyphs were missing from EasyJ2meSans.ttf (458 source
+  chars, 93232 bytes); store screenshots/art recaptured with v0.3.0 on OpenJDK 21.  Tests: 155 C checks, 0 failures;
+  latest pinned check-project.py (410690d) reports 0 errors, 1 pre-existing web-package warning.
+  Windows test details: Temurin 21.0.13.1 JRE; ImeTest TextBox rendered correctly; 剑齿虎之怒 reached its music
+  prompt; CS反恐特警-狙击精英 started Canvas.  Also ran with EASYJ2ME_JAVA pointing nowhere and
+  GIZLET_RUNTIMES_JSON pointing at the JRE root: log shows java from the JSON path, host reaches EASYJ2ME ok=true.
+  Final gzl: dist/dev.easyj2me-0.3.0-aarch64-unknown-linux-gnu-lite.gzl, 7,079,740 bytes,
+  sha256 45A0CF783B5278F73093D2F054709AF8955FF4593367F03620F93F652863F740 (no JRE inside; manifest.runtimes set).
+  Real handheld runtime-java mount was not tested locally (needs Gizlet OS >=0.11.9); uploaded to DEV only,
+  stable remains v0.2.3-dev.16.

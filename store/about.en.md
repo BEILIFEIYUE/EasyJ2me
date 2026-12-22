@@ -2,7 +2,7 @@
 
 **A J2ME game player for Gizlet OS handhelds.**
 
-EasyJ2me plays J2ME (MIDP 2.0 / CLDC) games with the gamepad; it is built on the FreeJ2ME engine and uses the bundled OpenJDK 8 runtime.
+EasyJ2me plays J2ME (MIDP 2.0 / CLDC) games with the gamepad; it is built on the FreeJ2ME engine and uses Gizlet OS's shared OpenJDK 21 runtime (`runtime-java`).
 
 ## Where games go
 

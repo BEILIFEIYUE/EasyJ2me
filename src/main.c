@@ -2,9 +2,9 @@
  * EasyJ2me: a button-first J2ME (MIDP 2.0 / CLDC) game player for Gizlet OS.
  *
  * This file owns the SDL window, controller/keyboard input, the program
- * library, the EasyMrp-style menus, the bundled Java host lifetime and audio
+ * library, the EasyMrp-style menus, the shared Java host lifetime and audio
  * output.  The J2ME engine runs inside the embedded FreeJ2ME host in the
- * bundled Java 8 runtime; src/host.c describes the exchange protocol.
+ * shared Gizlet runtime-java (OpenJDK 21); src/host.c describes the exchange protocol.
  */
 #include <ctype.h>
 #include <errno.h>
@@ -25,7 +25,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 
-#define EASYJ2ME_VERSION "0.2.4"
+#define EASYJ2ME_VERSION "0.3.0"
 #define MAX_PATH_LEN 1024
 #define LCD_MAX_WIDTH 800
 #define LCD_MAX_HEIGHT 800
@@ -94,8 +94,6 @@ typedef struct App {
     char toolset_dir[MAX_PATH_LEN];
     char java_resolved_tmp[MAX_PATH_LEN];
     char data_dir[MAX_PATH_LEN];
-    bool bundled_java;
-    int bundle_error_kind; /* 0 ok, 1 missing runtime/jre.tar.gz, 2 unpack failed */
     char classpath[2600];
     char data_root[MAX_PATH_LEN];
     char default_data_root[MAX_PATH_LEN];
@@ -666,162 +664,126 @@ static void app_refresh_programs(App *app, bool keep_focus)
 #endif
 
 /* ------------------------------------------------------------------------- */
-/* Paths, settings and the bundled runtime                                   */
+/* Paths, settings and the shared Java runtime                               */
 /* ------------------------------------------------------------------------- */
 
-/* The bundled Java 8 runtime travels in runtime/jre.tar.gz inside the .gzl.
- * On first launch it is unpacked into <save_dir>/jre, so the app always runs
- * on its own Java 8 and never needs a system JVM. */
-#define BUNDLE_MARKER ".easyj2me-jre8-v4"
-
-/* True when the file can be opened for reading (no extension assumptions). */
-static bool file_readable(const char *path)
+/* v0.3.0: EasyJ2me no longer bundles OpenJDK 8.  It declares the shared
+ * Gizlet runtime github.com/gizlet/runtime-java (OpenJDK 21 JRE) in gizlet.toml;
+ * Gizlet OS mounts it read-only and describes it in GIZLET_RUNTIMES_JSON:
+ *   [{"id":"io.gizlet.runtime-java","mount_names":[...],"path":"/run/gizlet/mnt/..."}]
+ * Locate that path and run <path>/bin/java. */
+static const char *json_skip_space(const char *p, const char *end)
 {
-    if (!path || !*path) return false;
-    FILE *f = fopen(path, "rb");
-    if (!f) return false;
-    fclose(f);
-    return true;
+    while (p < end && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')) ++p;
+    return p;
 }
 
-static int run_quiet(const char *command)
+/* Extracts a string field from one JSON object (start..end).  Handles the
+ * simple backslash escapes; Gizlet runtime paths contain none in practice. */
+static bool json_object_string(const char *start, const char *end, const char *key, char *out, size_t out_size)
 {
-    return system(command);
-}
-
-#ifndef _WIN32
-/* v0.2.1: the bundled JRE ships its jars Pack200-compressed
- * (lib/rt.jar.pack.gz etc., roughly 21 MB smaller).  After the tar extraction
- * run the JDK8 unpack200 that is part of the same JRE: it turns every
- * *.pack.gz back into a normal *.jar, then the pack files are removed.  An
- * unpack failure must not leave a half-ready runtime - the caller shows the
- * bundle error and the next launch retries the extraction (marker v4 is only
- * written after this succeeded). */
-static bool unpack_packed_runtime(const char *jre_dir)
-{
-    char cmd[MAX_PATH_LEN * 2];
-    snprintf(cmd, sizeof(cmd),
-             "cd \"%s\" && chmod 755 ./bin/unpack200 >/dev/null 2>&1; "
-             "for f in lib/*.pack.gz lib/ext/*.pack.gz; do "
-             "[ -f \"$f\" ] || continue; "
-             "./bin/unpack200 \"$f\" \"${f%%.pack.gz}\" >/dev/null 2>&1 || exit 1; "
-             "rm -f \"$f\"; "
-             "done",
-             jre_dir);
-    return run_quiet(cmd) == 0;
-}
-#endif
-
-/* Unpacks runtime/jre.tar.gz; returns true once bin/java exists. */
-static bool extract_bundled_runtime(App *app)
-{
-    char payload[MAX_PATH_LEN];
-    char jre_dir[MAX_PATH_LEN];
-    char java_path[MAX_PATH_LEN];
-    char marker[MAX_PATH_LEN];
-    char cmd[MAX_PATH_LEN * 2];
-    snprintf(payload, sizeof(payload), "%s/runtime/jre.tar.gz", app->app_dir);
-    snprintf(jre_dir, sizeof(jre_dir), "%s/jre", app->save_dir);
-    snprintf(marker, sizeof(marker), "%s/%s", jre_dir, BUNDLE_MARKER);
-    if (!easy_java_exe_path(jre_dir, java_path, sizeof(java_path))) {
-        snprintf(java_path, sizeof(java_path), "%s/bin/java%s", jre_dir, EASY_EXE_SUFFIX);
-    }
-    if (!file_exists(payload)) {
-        app->bundle_error_kind = 1;
-        return false;
-    }
-    if (!ensure_dir(jre_dir)) {
-        app->bundle_error_kind = 2;
-        return false;
-    }
-    {
-        char old_cwd[MAX_PATH_LEN];
-        bool have_cwd = easy_getcwd(old_cwd, sizeof(old_cwd));
-#ifdef _WIN32
-        snprintf(cmd, sizeof(cmd), "tar -xzf \"%s\"", payload);
-        int rc = have_cwd ? easy_chdir(app->save_dir) : -1;
-        if (rc == 0) rc = run_quiet(cmd);
-        if (rc != 0) {
-            snprintf(cmd, sizeof(cmd), "\"%s\\bsdtar.exe\" -xzf \"%s\"", app->app_dir, payload);
-            rc = run_quiet(cmd);
+    if (!start || !end || !out || out_size == 0) return false;
+    out[0] = '\0';
+    char pattern[48];
+    int pn = snprintf(pattern, sizeof(pattern), "\"%s\"", key);
+    if (pn <= 0 || (size_t)pn >= sizeof(pattern)) return false;
+    const char *p = start;
+    while (p < end) {
+        const char *k = strstr(p, pattern);
+        if (!k || k + pn > end) return false;
+        const char *q = json_skip_space(k + pn, end);
+        if (q < end && *q == ':') {
+            q = json_skip_space(q + 1, end);
+            if (q < end && *q == '"') {
+                ++q;
+                size_t o = 0;
+                while (q < end && *q != '"') {
+                    char ch = *q++;
+                    if (ch == '\\' && q < end) {
+                        char esc = *q++;
+                        if (esc == 'n') ch = '\n';
+                        else if (esc == 't') ch = '\t';
+                        else if (esc == 'r') ch = '\r';
+                        else ch = esc;
+                    }
+                    if (o + 1 < out_size) out[o++] = ch;
+                }
+                out[o] = '\0';
+                return true;
+            }
         }
-    #else
-        snprintf(cmd, sizeof(cmd), "tar -xzf \"%s\" --no-same-owner 2>/dev/null", payload);
-        int rc = have_cwd ? easy_chdir(app->save_dir) : -1;
-        if (rc == 0) rc = run_quiet(cmd);
-        if (rc != 0) run_quiet(cmd);
-    #endif
-        if (have_cwd) easy_chdir(old_cwd);
+        p = k + 1;
     }
-#ifndef _WIN32
-    if (!unpack_packed_runtime(jre_dir)) {
-        app->bundle_error_kind = 2;
-        return false;
-    }
-#endif
-    if (!easy_java_exe_path(jre_dir, java_path, sizeof(java_path)) && !file_readable(java_path)) {
-        app->bundle_error_kind = 2;
-            return false;
-    }
-#ifndef _WIN32
-    snprintf(cmd, sizeof(cmd), "chmod 755 \"%s\" >/dev/null 2>&1", java_path);
-    run_quiet(cmd);
-#endif
-    FILE *m = fopen(marker, "wb");
-    if (m) {
-        fputs("ok\n", m);
-        fclose(m);
-    }
-    snprintf(app->java_bin, sizeof(app->java_bin), "%s", java_path);
-    app->bundled_java = true;
-    return true;
+    return false;
 }
 
-/* True when <save_dir>/jre already holds an unpacked, marked runtime. */
-static bool bundled_runtime_ready(App *app, char *java_path, size_t java_path_size)
+/* Finds the mount path of runtime-java in GIZLET_RUNTIMES_JSON. */
+static bool runtime_java_mount_path(char *out, size_t out_size)
 {
-    char jre_dir[MAX_PATH_LEN];
-    char marker[MAX_PATH_LEN];
-    snprintf(jre_dir, sizeof(jre_dir), "%s/jre", app->save_dir);
-    snprintf(marker, sizeof(marker), "%s/%s", jre_dir, BUNDLE_MARKER);
-    return file_exists(marker) && easy_java_exe_path(jre_dir, java_path, java_path_size);
-}
-
-/* Uses the bundled Java 8 when it is ready or can be unpacked now. */
-static void prefer_bundled_java(App *app)
-{
-    char java_path[MAX_PATH_LEN];
-    if (bundled_runtime_ready(app, java_path, sizeof(java_path))) {
-        snprintf(app->java_bin, sizeof(app->java_bin), "%s", java_path);
-        app->bundled_java = true;
-        return;
+    const char *json = getenv("GIZLET_RUNTIMES_JSON");
+    if (!json || !*json || !out || out_size == 0) return false;
+    const char *p = json;
+    while ((p = strchr(p, '{')) != NULL) {
+        const char *end = strchr(p, '}');
+        if (!end) break;
+        char id[128];
+        char path[MAX_PATH_LEN];
+        if (json_object_string(p, end, "id", id, sizeof(id)) &&
+            json_object_string(p, end, "path", path, sizeof(path)) &&
+            (strcmp(id, "io.gizlet.runtime-java") == 0 ||
+             strcmp(id, "github.com/gizlet/runtime-java") == 0)) {
+            snprintf(out, out_size, "%s", path);
+            return true;
+        }
+        p = end + 1;
     }
-    extract_bundled_runtime(app);
+    return false;
 }
 
-/* Finds the Java launcher and the toolset directory (host + API jars).
- * Order: EASYJ2ME_JAVA, JAVA_HOME, GIZLET_TOOLSET_* mounts, PATH (any of the
- * shared Java runtimes), then the local runtime/ tree. */
+/* Derives JAVA_HOME from <home>/bin/java[.exe]; empty when it is not a JRE. */
+static void java_home_from_bin(const char *java_bin, char *out, size_t out_size)
+{
+    if (!out || out_size == 0) return;
+    out[0] = '\0';
+    if (!java_bin || !*java_bin) return;
+    char temp[MAX_PATH_LEN];
+    snprintf(temp, sizeof(temp), "%s", java_bin);
+    char *slash = strrchr(temp, '/');
+    char *backslash = strrchr(temp, '\\');
+    if (backslash && (!slash || backslash > slash)) slash = backslash;
+    if (!slash) return;
+    *slash = '\0';
+    slash = strrchr(temp, '/');
+    backslash = strrchr(temp, '\\');
+    if (backslash && (!slash || backslash > slash)) slash = backslash;
+    if (!slash || strcmp(slash + 1, "bin") != 0) return;
+    *slash = '\0';
+    snprintf(out, out_size, "%s", temp);
+}
+
+/* Finds the Java launcher.  Order: EASYJ2ME_JAVA (workstation override), the
+ * shared runtime-java mount from GIZLET_RUNTIMES_JSON, JAVA_HOME,
+ * GIZLET_TOOLSET_* mounts, PATH (development workstations only). */
 static void app_resolve_java(App *app)
 {
     char candidate[MAX_PATH_LEN];
     if (!app->toolset_dir[0]) snprintf(app->toolset_dir, sizeof(app->toolset_dir), "%s/runtime", app->app_dir);
-    if (app->bundled_java) return;
-    /* A development tree may keep an unpacked runtime/jre beside the launcher. */
-    {
-        char java_path[MAX_PATH_LEN];
-        snprintf(java_path, sizeof(java_path), "%s/runtime/jre/bin/java%s", app->app_dir, EASY_EXE_SUFFIX);
-        if (file_exists(java_path)) {
-            snprintf(app->java_bin, sizeof(app->java_bin), "%s", java_path);
-            return;
-        }
-    }
 
     const char *env_java = getenv("EASYJ2ME_JAVA");
-    /* Note: once the bundled runtime is chosen, app->java_bin is set and no
-     * later branch overwrites it. */
     if (!app->java_bin[0] && env_java && *env_java && file_exists(env_java))
         snprintf(app->java_bin, sizeof(app->java_bin), "%s", env_java);
+
+    if (!app->java_bin[0]) {
+        char mount[MAX_PATH_LEN];
+        if (runtime_java_mount_path(mount, sizeof(mount))) {
+#ifdef _WIN32
+            join_path(candidate, sizeof(candidate), mount, "bin/java.exe");
+#else
+            join_path(candidate, sizeof(candidate), mount, "bin/java");
+#endif
+            if (file_exists(candidate)) snprintf(app->java_bin, sizeof(app->java_bin), "%s", candidate);
+        }
+    }
 
     if (!app->java_bin[0]) {
         const char *home = getenv("JAVA_HOME");
@@ -870,14 +832,6 @@ static void app_resolve_java(App *app)
             path += n;
             while (*path == ';' || *path == ':') ++path;
         }
-    }
-    if (!app->java_bin[0]) {
-#ifdef _WIN32
-        join_path(app->java_bin, sizeof(app->java_bin), app->app_dir, "runtime/jre/bin/java.exe");
-#else
-        join_path(app->java_bin, sizeof(app->java_bin), app->app_dir, "runtime/jre/bin/java");
-#endif
-        snprintf(app->toolset_dir, sizeof(app->toolset_dir), "%s/runtime", app->app_dir);
     }
 }
 
@@ -985,7 +939,6 @@ static void app_initialize_paths(App *app, const char *save_dir_arg)
     /* Java comes from the shared runtime the Gizlet runner mounts
      * (github.com/gizlet/runtime-java): PATH for bin/java, GIZLET_TOOLSET_* for
      * mount points, then the local development tree.  EASYJ2ME_JAVA wins. */
-    prefer_bundled_java(app);
     app_resolve_java(app);
     char host_jar[MAX_PATH_LEN];
     char api_jar[MAX_PATH_LEN];
@@ -1024,10 +977,10 @@ static void app_check_runtime(App *app)
     join_path(host_jar, sizeof(host_jar), app->app_dir, "runtime/easyj2me-host.jar");
     char api_jar[MAX_PATH_LEN];
     join_path(api_jar, sizeof(api_jar), app->app_dir, "runtime/j2me-cli.jar");
-    app->runtime_available = file_exists(app->java_bin) && file_exists(host_jar) && file_exists(api_jar);
+    app->runtime_available = app->java_bin[0] != '\0' && file_exists(app->java_bin) && file_exists(host_jar) && file_exists(api_jar);
     if (!app->runtime_available) {
         snprintf(app->runtime_error, sizeof(app->runtime_error), "%s%s%s\n%s",
-                 file_exists(app->java_bin) ? "" : tr(app->english, "缺少 Java 运行时；", "missing Java runtime; "),
+                 file_exists(app->java_bin) ? "" : tr(app->english, "缺少 Java 运行时（请在 Gizlet 商店安装 OpenJDK 21 Java 运行时）；", "missing Java runtime (install OpenJDK 21 Java Runtime from the Gizlet Store); "),
                  file_exists(host_jar) ? "" : tr(app->english, "缺少模拟器核心；", "missing host jar; "),
                  file_exists(api_jar) ? "" : tr(app->english, "缺少 J2ME 类库", "missing J2ME library"),
                  app->app_dir);
@@ -1086,6 +1039,7 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     HostPaths paths;
     memset(&paths, 0, sizeof(paths));
     snprintf(paths.java_bin, sizeof(paths.java_bin), "%s", app->java_bin);
+    java_home_from_bin(app->java_bin, paths.java_home, sizeof(paths.java_home));
     snprintf(paths.classpath, sizeof(paths.classpath), "%s", app->classpath);
     snprintf(paths.main_class, sizeof(paths.main_class), "%s", "org.recompile.freej2me.EasyJ2meHost");
     snprintf(paths.java_opts, sizeof(paths.java_opts), "%s", getenv("EASYJ2ME_JAVA_OPTS") ? getenv("EASYJ2ME_JAVA_OPTS") : "");
@@ -1108,7 +1062,7 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     paths.lcd_width = settings_screen_width(app_cur_settings(app)->screen_size);
     paths.lcd_height = settings_screen_height(app_cur_settings(app)->screen_size);
 
-    /* v1.5.8: Gizlet OS has no system fonts and the bundled JRE has no font
+    /* v1.5.8: Gizlet OS has no system fonts and the JRE had no matching font
      * directory, so AWT's SunFontManager died with "Probable fatal error: No
      * fonts found." in any MIDlet that created a Font.  Write a fontconfig
      * file that points at the CJK/Latin font shipped in assets/fonts and let
@@ -2947,7 +2901,7 @@ int main(int argc, char *argv[])
 
     if (!app.runtime_available) {
         char message[700];
-        snprintf(message, sizeof(message), tr(app.english, "未找到内置 Java 运行时：%s", "Bundled Java runtime is missing: %s"), app.runtime_error);
+        snprintf(message, sizeof(message), tr(app.english, "无法启动：%s", "Cannot start: %s"), app.runtime_error);
         app_set_toast(&app, message, 12000);
     }
     /* v0.1.8: no startup toast on a non-empty library - its dark box covered the

@@ -9,10 +9,10 @@ third-party components, each under its own licence:
   licence. EasyJ2me modifies the upstream runtime (lifecycle loader, pure-Java audio, text input
   and Chinese pinyin IME, additions under `api/`, ...). See `THIRD_PARTY_NOTICES.md` and the git
   history for the modified and added source files.
-- Java runtime - bundled OpenJDK 8 (Eclipse Temurin jdk8u514-b01) aarch64 JRE, GPL-2.0 with the
-  Classpath Exception. It ships as the Pack200-optimised `runtime/jre.tar.gz` and is unpacked
-  into the app's save directory on first launch. `licenses/runtime-java8/` carries the licence
-  texts and the exact binary/source artefact links.
+- Java runtime - not bundled. EasyJ2me uses the shared Gizlet runtime
+  `github.com/gizlet/runtime-java` (OpenJDK 21 LTS JRE, GPL-2.0-only WITH Classpath-exception-2.0),
+  installed once by Gizlet OS and mounted read-only for the app. The runtime package ships its own
+  licence/source notice; see https://github.com/gizlet/runtime-java.
 - SDL2 - dynamically linked from Gizlet OS Runtime 1 (`libSDL2-2.0.so.0`, zlib licence); SDL2
   is not bundled here.
 - Gizlet Sans - `assets/fonts/GizletSans-Regular.ttf` is the game-text font and

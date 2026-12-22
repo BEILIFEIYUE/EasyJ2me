@@ -1,6 +1,6 @@
 # EasyJ2me —— 掌机 J2ME 游戏播放器
 
-EasyJ2me 是基于 FreeJ2ME 引擎的 J2ME（MIDP 2.0 / CLDC）游戏播放器，面向 Gizlet OS 掌机，使用手柄操作，内置 OpenJDK 8 运行时。
+EasyJ2me 是基于 FreeJ2ME 引擎的 J2ME（MIDP 2.0 / CLDC）游戏播放器，面向 Gizlet OS 掌机，使用手柄操作，使用 Gizlet OS 的共享 OpenJDK 21 运行时（`runtime-java`）。
 
 ## 游戏放置位置
 

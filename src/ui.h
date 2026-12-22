@@ -83,7 +83,7 @@ typedef struct UiScene {
     bool toast_visible;
     bool starting_program;
     const char *starting_name;
-    bool runtime_ready;           /* the bundled Java host files are present */
+    bool runtime_ready;           /* shared runtime-java + Java host files are present */
     bool about_overlay;           /* the About page (reuses OVERLAY_ROOT_MENU) */
     const char *runtime_error;
     int focus_media;              /* -1 none, else game screen drawn behind */

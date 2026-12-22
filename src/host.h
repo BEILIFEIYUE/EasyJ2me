@@ -8,7 +8,7 @@
 #include "host.h"
 
 /*
- * Launches the bundled Java host and exchanges data with it.
+ * Launches the Java host on the shared runtime-java and exchanges data with it.
  *
  * A small helper program runs inside the embedded Java runtime.  It prints
  * one status line on its stdout and then talks to this process through files
@@ -41,6 +41,7 @@
 
 typedef struct HostPaths {
     char java_bin[1024];
+    char java_home[1024];      /* v0.3.0: runtime-java mount, exported as JAVA_HOME to the child */
     char classpath[2600];
     char main_class[128];
     char java_opts[256];       /* optional extra VM flags, space separated */

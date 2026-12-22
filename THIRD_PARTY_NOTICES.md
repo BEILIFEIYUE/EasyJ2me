@@ -40,16 +40,19 @@ components; each keeps its own licence.
   - The complete list of easyj2me changes is in the git history of this repository.  Everything
     under `freej2me-master/`, `api/`, `src/` is distributed under GPL-3.0-only.
 
-## Java runtime
+## Java runtime (shared, not bundled)
 
-- **OpenJDK 8 (8u514) aarch64 JRE**, bundled as `runtime/jre.tar.gz` and unpacked into the app's
-  save directory on first launch.  Licences: **GPL-2.0 with the Classpath Exception**
-  (`licenses/LICENSE`, `licenses/ASSEMBLY_EXCEPTION`, `licenses/THIRD_PARTY_README`).
-- The sources of the same release are published upstream (OpenJDK 8u514-b01); see
-  `licenses/runtime-java8-NOTICE.md` for the exact artefact paths.
-- `runtime/jre.tar.gz` is built by `scripts/dev.py package` from the Eclipse Temurin 8u514
-  aarch64 JRE: jars are Pack200-compressed (`*.jar.pack.gz`) and unpacked on first launch;
-  unused components are pruned and `libjvm.so` is stripped.  It is generated, not checked in here.
+- EasyJ2me declares `runtimes = ["github.com/gizlet/runtime-java"]` in `gizlet.toml` and, at run
+  time, uses the runtime path listed in `GIZLET_RUNTIMES_JSON` (id `io.gizlet.runtime-java`,
+  `<path>/bin/java`). Since v0.3.0 the app no longer ships `runtime/jre.tar.gz` and no longer
+  carries or unpacks its own OpenJDK 8.
+- **Gizlet runtime-java** (`io.gizlet.runtime-java`) is the official shared Gizlet runtime:
+  OpenJDK 21 LTS ARM64 JRE under **GPL-2.0-only WITH Classpath-exception-2.0**, built for
+  Gizlet OS 0.11.9+ on Runtime 1. Installed/updated separately by Gizlet OS and mounted
+  read-only; it is not redistributed inside the EasyJ2me package.
+- Source and releases: <https://github.com/gizlet/runtime-java>. Its release assets include the
+  runtime `.gzl`, `NOTICE.md` and matching source tar; the runtime's own notices travel with
+  that package.
 
 ## SDL2
 

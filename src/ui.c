@@ -1632,14 +1632,14 @@ static void render_overlay_about(J2meUi *ui, const UiScene *scene)
 
     const char *lines_en[] = {
         "A J2ME (MIDP 2.0 / CLDC) game player for Gizlet OS, built on the FreeJ2ME engine (GPL-3.0).",
-        "Runs on OpenJDK 8; .jar games start straight from the library.",
+        "Runs on Gizlet OS's shared OpenJDK 21 runtime; start .jar games from the library.",
         "Games live in /home/EasyJ2me, /media/tf1/EasyJ2me or /media/tf2/EasyJ2me; all are scanned, and starting one installs it to j2me-data.",
         "L2/R2 switch All / Favorites / History; L1/R1 page. SELECT opens the menu, START returns home, A/B confirm and go back.",
         "Fonts follow the emulated screen resolution; pad buttons can be remapped."
     };
     const char *lines_zh[] = {
         "Gizlet OS 上的 J2ME（MIDP 2.0 / CLDC）游戏播放器，基于 FreeJ2ME 引擎（GPL-3.0）。",
-        "使用 OpenJDK 8 运行时，在游戏库中直接启动 .jar 游戏。",
+        "使用 Gizlet OS 共享的 OpenJDK 21 运行时启动 .jar 游戏。",
         "游戏放在 /home/EasyJ2me、/media/tf1/EasyJ2me 或 /media/tf2/EasyJ2me，启动时全部扫描；运行时会安装到 j2me-data。",
         "L2/R2 切换全部、收藏、历史；L1/R1 翻页。SELECT 打开菜单，START 返回主页，A/B 确认与返回。",
         "字体随模拟屏幕分辨率缩放，手柄按键可重新映射。"
@@ -1651,7 +1651,7 @@ static void render_overlay_about(J2meUi *ui, const UiScene *scene)
     }
     if (scene->runtime_ready) {
         ui_text(ui, x + 24.0f, y + h - 66.0f, FONT_CAPTION, PAL.mint,
-                text_zh_or_en(en, "运行时：内置 Java 8 已就绪", "Runtime: bundled Java 8 ready"));
+                text_zh_or_en(en, "运行时：共享 OpenJDK 21 已就绪", "Runtime: shared OpenJDK 21 ready"));
     } else {
         char broken[360];
         snprintf(broken, sizeof(broken), "%s%s", text_zh_or_en(en, "运行时缺失：", "Runtime missing: "),
@@ -1765,7 +1765,7 @@ void ui_draw_loading(J2meUi *ui, const UiScene *scene)
     ui_text_ellipsis(ui, x + 25.0f, y + 86.0f, FONT_BODY, PAL.accent_soft,
                      scene->starting_name ? scene->starting_name : "", w - 50.0f);
     ui_text(ui, x + 25.0f, y + 128.0f, FONT_CAPTION, PAL.muted,
-            text_zh_or_en(en, "正在启动内置 Java 运行时…", "Starting the bundled Java runtime…"));
+                text_zh_or_en(en, "正在启动 Java 运行时…", "Starting the Java runtime…"));
     float bar_w = w - 50.0f;
     ui_round_rect(ui, x + 25.0f, y + 180.0f, bar_w, 7.0f, 3.5f, color_rgba(27, 48, 73, 255));
     ui_round_rect(ui, x + 25.0f, y + 180.0f, bar_w * 0.68f, 7.0f, 3.5f, PAL.accent);

@@ -383,6 +383,10 @@ bool host_start(const HostPaths *paths, HostStatus *status)
      * whatever the launcher's locale is. */
     argv[argc++] = "-Dfile.encoding=UTF-8";
     argv[argc++] = "-Dsun.jnu.encoding=UTF-8";
+    /* v0.3.0: the shared runtime-java (OpenJDK 21) is used headlessly; the
+     * emulator draws only to BufferedImages.  This also avoids AWT trying to
+     * reach a display on Gizlet OS. */
+    argv[argc++] = "-Djava.awt.headless=true";
     /* v1.5.9: on the handheld fontconfig yields no fonts (FONTCONFIG_FILE alone
      * did not help in 1.5.8), so give the JDK its own font search path.  The
      * SunFontManager reads "sun.java2d.fontpath" on Linux and scans that
@@ -450,6 +454,9 @@ bool host_start(const HostPaths *paths, HostStatus *status)
          * SunFontManager threw "No fonts found" for any game that creates a
          * Font.  Point fontconfig at the font bundled with the app. */
         if (paths->fontconfig[0]) setenv("FONTCONFIG_FILE", paths->fontconfig, 1);
+        /* v0.3.0: runtime-java expects JAVA_HOME to point at its mount; this
+         * also lets a MIDlet or JDK tool find the same runtime. */
+        if (paths->java_home[0]) setenv("JAVA_HOME", paths->java_home, 1);
         execv(paths->java_bin, argv);
         {
             char failure[1024];
