@@ -588,4 +588,25 @@ first release; do not promote to stable without the player's approval.  Never co
   sha256 F1A06F8AE40DDCF0359E36FFA7A11CA618A2BEDDA8EBD9E67AA7337ED6D4EDC3, manifest version 0.3.0 and
   runtimes runtime-java.  Store dev remains v0.3.0-dev.18 (not updated this round).
 
-- v0.3.0 local FN/installed-icon changes (version unchanged, NOT uploaded; accidental rectangular UI edits were reverted in 0caba04): (1) FN no longer opens EasyJ2me's program menu: `controller_button_to_pad()` no longer maps `SDL_CONTROLLER_BUTTON_GUIDE` to `PAD_SELECT` (BACK/SELECT is unchanged). (2) installed games: EasyJ2meHost.writeInstalledMetadata writes `<j2me-data>/<stem>/easyj2me-name.txt` (UTF-8 `loader.name` = MIDlet-1 name, e.g. 东方江湖 -> 江湖OL) and `easyj2me-icon` (raw bytes from loader.icon via loader.getResourceAsStream) right after dataBase is writable. Program adds `display_name`; `app_apply_installed_metadata()` reads it before sort (sort uses display_name), list rows show it (fallback file stem), and `program_icon_texture()` decodes/caches `<installed_root>/<name>/easyj2me-icon` (IconTexture list freed in ui_shutdown; failed loads not cached so it appears after install). `app_finish_game_exit()` calls app_refresh_programs(app,true) to pick up metadata after the first run; starting_name also uses the display label. Vendored `src/stb_image.h` (nothings/stb master blob 9e65b834cfd7e34d9f8f8bd81d1c5e6eae128fc7) is used only for these installed JAR icons. Tests: 155 C checks; latest pinned check-project 0 errors/1 web warning. Local gzl rebuilt after the UI revert: dist/dev.easyj2me-0.3.0-aarch64-unknown-linux-gnu-lite.gzl = 7,123,724 bytes, sha256 2A0574A111EF3EEB6E6A748A442F608AE936AC516C2CB50850FBDBC7725ED18D; Store dev not updated.
+- v0.3.0 local FN/UI/installed-icon changes (version unchanged, NOT uploaded): (1) FN no longer opens EasyJ2me's
+  program menu: `controller_button_to_pad()` no longer maps `SDL_CONTROLLER_BUTTON_GUIDE` to `PAD_SELECT`
+  (BACK/SELECT is unchanged).  (2) UI is now rectangular: `ui_round_rect`/`ui_round_outline` draw square corners
+  (radius ignored), `ui_circle` and all decorative circles/bullet dots were replaced by rectangles; the header
+  and About mark use the real packaged `icon.png` (stb_image in ui.c, `ui_load_app_icon`; tries app_dir/icon.png,
+  store/icon.png, assets/icon-user.png), with EasyJ2me vertically centred on the icon using `ui_text_height`;
+  `scripts/dev.py preview` copies store/icon.png next to the preview exe.  Vendored `src/stb_image.h`
+  (nothings/stb master blob 9e65b834cfd7e34d9f8f8bd81d1c5e6eae128fc7), PNG-only compile define; a sample of
+  150 real JARs found 150 PNG icons.  (3) installed games: EasyJ2meHost.writeInstalledMetadata writes
+  `<j2me-data>/<stem>/easyj2me-name.txt` (UTF-8 `loader.name` = MIDlet-1 name, e.g. 东方江湖 -> 江湖OL) and
+  `easyj2me-icon` (raw bytes from loader.icon via loader.getResourceAsStream) right after dataBase is writable.
+  Program adds `display_name`; `app_apply_installed_metadata()` reads it before sort (sort uses display_name),
+  list rows show it (fallback file stem), and `program_icon_texture()` decodes/caches `<installed_root>/<name>/
+  easyj2me-icon` (IconTexture list freed in ui_shutdown; failed loads not cached so it appears after install).
+  `app_finish_game_exit()` calls app_refresh_programs(app,true) to pick up metadata after the first run;
+  starting_name also uses the display label.  Tested under Windows Temurin 21.0.13.1 with 东方江湖: metadata
+  name=江湖OL, icon PNG RGBA 48x48 (7029 bytes), library capture showed the jar artwork + 江湖OL with full
+  GizletSans (the bundled UI subset lacks 江湖; device uses GIZLET_FONT_DIR full font).  Also generated sample
+  metadata for ElementalMages (name plural vs file ElementalMage) and Tumbleweed; recaptured all store art.
+  Tests: 155 C checks; latest pinned check-project 0 errors/1 web warning.  Local gzl
+  dist/dev.easyj2me-0.3.0-aarch64-unknown-linux-gnu-lite.gzl = 7,148,074 bytes,
+  sha256 00E305FA27EF126E45561A19DF6D1238F8FCBB4CABA04C6242C21A6BDAE36643; Store dev not updated.

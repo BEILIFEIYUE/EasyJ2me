@@ -2882,6 +2882,9 @@ int main(int argc, char *argv[])
         fprintf(stderr, "EasyJ2me: cannot load a UI font. Keep assets/fonts/EasyJ2meSans.ttf beside the binary or set EASYJ2ME_FONT.\n");
         return 1;
     }
+    if (!ui_load_app_icon(&app.ui, app.app_dir)) {
+        fprintf(stderr, "EasyJ2me: icon.png was not found; using the built-in header mark.\n");
+    }
 
     discover_programs(&app);
     app_migrate_legacy_keys(&app);

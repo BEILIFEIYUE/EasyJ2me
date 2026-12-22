@@ -116,6 +116,7 @@ void program_display_name(const char *filename, char *out, size_t out_size);
 
 /* Lifecycle. */
 bool ui_load_font(J2meUi *ui, const char *app_dir);
+bool ui_load_app_icon(J2meUi *ui, const char *app_dir);
 void ui_shutdown(J2meUi *ui);
 
 /* Screens. */
