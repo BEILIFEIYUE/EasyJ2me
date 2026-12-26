@@ -19,6 +19,7 @@
  *   frame.size   "W H" of the MIDlet's real LCD (may be smaller)
  *   input.bin    commands appended by this process:
  *                  "K + <keycode>\n" press, "K - <keycode>\n" release
+ *                  "S <1..4>\n"      virtual game clock speed
  *                  "P\n"             audio pump
  *   audio.pcm    signed 16-bit little-endian stereo PCM at 22050 Hz
  */
@@ -51,6 +52,7 @@ typedef struct HostPaths {
     char jar_path[1024];
     int lcd_width;
     int lcd_height;
+    int game_speed;           /* 1..4: virtual game clock factor handed to the host */
     char fontconfig[1024];   /* generated fontconfig file for the bundled AWT font (POSIX) */
     char fontdir[1024];      /* dir with the bundled TTF(s); passed as -Dsun.java2d.fontpath */
 } HostPaths;
@@ -77,6 +79,8 @@ bool host_status_error(char *out, size_t out_size);
 void host_poll_status(HostStatus *status);
 bool host_wait_output(int timeout_ms);
 bool host_send_key(int keycode, bool press);
+/* Changes the virtual game clock speed of the running MIDlet (1..4). */
+bool host_send_speed(int factor);
 void host_pump_audio(void);
 /* Flushes appended commands to disk right after an input event. */
 void host_flush_input(void);

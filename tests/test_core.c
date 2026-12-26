@@ -48,6 +48,7 @@ static void test_settings_defaults_and_roundtrip(void)
     s.orientation = DISPLAY_ORIENTATION_90;
     s.sort_mode = PROGRAM_SORT_SIZE_DESC;
     s.frame_rate = FRAME_RATE_30;
+    s.speed = GAME_SPEED_3X;
     s.phone = PHONE_SIEMENS;
     s.volume = 65;
     snprintf(s.data_dir, sizeof(s.data_dir), "/home/games");
@@ -63,6 +64,11 @@ static void test_settings_defaults_and_roundtrip(void)
     CHECK(loaded.orientation == DISPLAY_ORIENTATION_90, "orientation roundtrip");
     CHECK(loaded.sort_mode == PROGRAM_SORT_SIZE_DESC, "sort roundtrip");
     CHECK(loaded.frame_rate == FRAME_RATE_30, "frame rate roundtrip");
+    CHECK(loaded.speed == GAME_SPEED_3X, "game speed roundtrip");
+    CHECK(settings_speed_factor(GAME_SPEED_1X) == 1 && settings_speed_factor(GAME_SPEED_4X) == 4,
+          "game speed factor is 1x..4x");
+    CHECK(!settings_valid_speed(GAME_SPEED_CHOICE_COUNT), "out-of-range game speed is rejected");
+    CHECK(strcmp(settings_speed_label(GAME_SPEED_1X, false), "1x") == 0, "1x is the default label");
     CHECK(loaded.phone == PHONE_SIEMENS, "phone roundtrip");
     CHECK(loaded.volume == 65, "volume roundtrip");
     CHECK(strcmp(loaded.data_dir, "/home/games") == 0, "data dir roundtrip");
@@ -320,6 +326,16 @@ static void test_library_navigation_and_prompts(void)
     logic_handle_button(&logic, PAD_A, true, &fx);
     logic_handle_button(&logic, PAD_A, false, &fx);
     CHECK(s.frame_rate == (fps_before + 1) % FRAME_RATE_CHOICE_COUNT, "A advances the frame-rate cap");
+    logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
+    logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
+    CHECK(logic.display_focus == 5, "display game-speed row is reachable");
+    int speed_before = s.speed;
+    logic_handle_button(&logic, PAD_A, true, &fx);
+    logic_handle_button(&logic, PAD_A, false, &fx);
+    CHECK(s.speed == (speed_before + 1) % GAME_SPEED_CHOICE_COUNT, "A advances the game speed");
+    logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
+    logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
+    CHECK(logic.display_focus == 0, "display rows wrap after the game speed");
     logic_handle_button(&logic, PAD_B, true, &fx);
     CHECK(logic.overlay == OVERLAY_ROOT_MENU, "B returns to the root menu");
     logic_handle_button(&logic, PAD_B, false, &fx);

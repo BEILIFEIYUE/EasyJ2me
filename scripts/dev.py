@@ -147,7 +147,7 @@ def build_host_jar() -> Path:
     # reference Mobile / MobilePlatform.
     for name in ("Mobile.java", "MobilePlatform.java", "PlatformImage.java", "PlatformGraphics.java", "PlatformFont.java", "WavImaAdpcmDecoder.java", "MobileHttpConnection.java", "MobileSocketConnection.java"):
         sources.append(API_JAVA / "org" / "recompile" / "mobile" / name)
-    for name in ("MIDletLoader.java", "PlatformPlayer.java"):
+    for name in ("MIDletLoader.java", "PlatformPlayer.java", "VirtualClock.java", "VirtualTimer.java"):
         sources.append(OVERRIDE_JAVA / "org" / "recompile" / "mobile" / name)
     for path in sorted((OVERRIDE_JAVA / "org" / "recompile" / "freej2me").glob("*.java")):
         sources.append(path)

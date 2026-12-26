@@ -53,6 +53,7 @@ typedef struct GameProfile {
     int mode;
     int orientation;
     int frame_rate;
+    int speed;
     int mapping[MAP_SOURCE_COUNT];
 } GameProfile;
 
@@ -110,6 +111,7 @@ typedef struct App {
     char host_error[512];
     Uint64 host_start_ms;
     Uint64 host_status_check_ms;
+    int sent_speed;              /* virtual clock speed last sent to the host */
     char host_media_dir[MAX_PATH_LEN];
     HostStatus host_status;
 
@@ -1108,6 +1110,7 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     snprintf(paths.jar_path, sizeof(paths.jar_path), "%s", jar_arg);
     paths.lcd_width = settings_screen_width(app_cur_settings(app)->screen_size);
     paths.lcd_height = settings_screen_height(app_cur_settings(app)->screen_size);
+    paths.game_speed = settings_speed_factor(app_cur_settings(app)->speed);
 
     /* v1.5.8: Gizlet OS has no system fonts and the JRE had no matching font
      * directory, so AWT's SunFontManager died with "Probable fatal error: No
@@ -1141,6 +1144,7 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     }
     app->host_started = true;
     app->host_start_ms = SDL_GetTicks64();
+    app->sent_speed = paths.game_speed;
     memset(app->lcd_pixels, 0, sizeof(app->lcd_pixels));
     app->lcd_width = paths.lcd_width;
     app->lcd_height = paths.lcd_height;
@@ -1414,6 +1418,7 @@ static void profile_copy_global(App *app, GameProfile *p)
     p->mode = app->settings.mode;
     p->orientation = app->settings.orientation;
     p->frame_rate = app->settings.frame_rate;
+    p->speed = app->settings.speed;
     memcpy(p->mapping, app->settings.mapping, sizeof(p->mapping));
 }
 
@@ -1429,6 +1434,7 @@ static void profile_save(App *app)
         fprintf(f, "p_%d=%s\t%d\t%d\t%d\t%d\t%d\t%d", i, p->rel_path, p->enabled, p->screen_size,
                 p->position, p->mode, p->orientation, p->frame_rate);
         for (int m = 0; m < MAP_SOURCE_COUNT; ++m) fprintf(f, "\t%d", p->mapping[m]);
+        fprintf(f, "\t%d", settings_valid_speed(p->speed) ? p->speed : GAME_SPEED_1X);
         fputc('\n', f);
     }
     fclose(f);
@@ -1476,6 +1482,12 @@ static void profile_load(App *app)
             n = atoi(field[7 + m]);
             p->mapping[m] = settings_valid_mapping(n) ? n : J2ME_TARGET_NONE;
         }
+        /* Older profiles.ini files have no speed column: 1x. */
+        p->speed = GAME_SPEED_1X;
+        if (nf > 7 + MAP_SOURCE_COUNT) {
+            n = atoi(field[7 + MAP_SOURCE_COUNT]);
+            p->speed = settings_valid_speed(n) ? n : GAME_SPEED_1X;
+        }
         if (idx + 1 > app->profile_count) app->profile_count = idx + 1;
     }
     fclose(f);
@@ -1493,6 +1505,7 @@ static void app_store_game_profile_fields(App *app, int idx)
     p->mode = app->game_settings.mode;
     p->orientation = app->game_settings.orientation;
     p->frame_rate = app->game_settings.frame_rate;
+    p->speed = app->game_settings.speed;
     memcpy(p->mapping, app->game_settings.mapping, sizeof(p->mapping));
 }
 
@@ -1519,6 +1532,7 @@ static void app_begin_profile_edit(App *app)
     app->game_settings.mode = p->mode;
     app->game_settings.orientation = p->orientation;
     app->game_settings.frame_rate = p->frame_rate;
+    app->game_settings.speed = p->speed;
     memcpy(app->game_settings.mapping, p->mapping, sizeof(app->game_settings.mapping));
     app->logic.settings = &app->game_settings;
     app->logic.game_config_enabled = p->enabled;
@@ -1560,6 +1574,7 @@ static void app_apply_profile_for_start(App *app, const char *rel_path)
         app->game_settings.mode = p->mode;
         app->game_settings.orientation = p->orientation;
         app->game_settings.frame_rate = p->frame_rate;
+        app->game_settings.speed = p->speed;
         memcpy(app->game_settings.mapping, p->mapping, sizeof(app->game_settings.mapping));
         app->active_profile = idx;
         app->logic.settings = &app->game_settings;
@@ -2683,6 +2698,9 @@ static void app_tick_maintenance(App *app)
             return;
         }
         app_take_frame(app);
+        /* Game speed can be changed from the menu while the MIDlet runs. */
+        int want_speed = settings_speed_factor(app_cur_settings(app)->speed);
+        if (want_speed != app->sent_speed && host_send_speed(want_speed)) app->sent_speed = want_speed;
         /* v1.5.19: no host_pump_audio() ("P" write) here any more.  The Java
          * hostLoop calls PlatformPlayer.pumpAudio() itself every iteration, so
          * the 1 ms native tick was only adding a write system call + input

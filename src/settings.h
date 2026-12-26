@@ -42,7 +42,7 @@ typedef enum ScreenSizePreset {
     SCREEN_SIZE_CHOICE_COUNT
 } ScreenSizePreset;
 
-#define DISPLAY_FIELD_COUNT 5
+#define DISPLAY_FIELD_COUNT 6
 
 typedef enum DisplayOrientation {
     DISPLAY_ORIENTATION_0 = 0,
@@ -61,6 +61,16 @@ typedef enum PhoneMode {
     PHONE_GENERAL = 4,      /* "通用": J2ME Loader style feature-phone -1..-5 key codes (default) */
     PHONE_MODE_COUNT = 5
 } PhoneMode;
+
+/* Virtual game clock speed: the MIDlet's own clock, sleeps and timers run
+ * this many times faster than real time (see VirtualClock.java). */
+typedef enum GameSpeedSetting {
+    GAME_SPEED_1X = 0,
+    GAME_SPEED_2X,
+    GAME_SPEED_3X,
+    GAME_SPEED_4X,
+    GAME_SPEED_CHOICE_COUNT
+} GameSpeedSetting;
 
 typedef enum FrameRateSetting {
     FRAME_RATE_AUTO = 0,
@@ -145,6 +155,7 @@ typedef struct Settings {
     int orientation;
     int sort_mode;
     int frame_rate;
+    int speed;               /* GameSpeedSetting */
     int phone;
     int volume;              /* 0..100 */
     int mapping[MAP_SOURCE_COUNT];
@@ -164,6 +175,9 @@ int settings_screen_width(int value);
 int settings_screen_height(int value);
 bool settings_valid_sort_mode(int value);
 bool settings_valid_frame_rate(int value);
+bool settings_valid_speed(int value);
+/* 1..4: how many times faster than real time the MIDlet clock runs. */
+int settings_speed_factor(int value);
 bool settings_valid_phone(int value);
 bool settings_valid_mapping(int value);
 
@@ -179,6 +193,7 @@ const char *settings_mode_label(int value, bool english);
 const char *settings_orientation_label(int value, bool english);
 const char *settings_phone_label(int value, bool english);
 const char *settings_frame_rate_label(int value, bool english);
+const char *settings_speed_label(int value, bool english);
 const char *settings_sort_label(int value, bool english);
 const char *settings_source_label(int source, bool english);
 const char *settings_target_label(int target, bool english);

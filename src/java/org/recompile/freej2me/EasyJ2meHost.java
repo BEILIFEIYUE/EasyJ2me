@@ -4,6 +4,7 @@ import org.recompile.mobile.MIDletLoader;
 import org.recompile.mobile.Mobile;
 import org.recompile.mobile.MobilePlatform;
 import org.recompile.mobile.PlatformPlayer;
+import org.recompile.mobile.VirtualClock;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -21,6 +22,7 @@ import java.nio.charset.Charset;
  *   WORK<TAB><directory the MIDlet sees as its working directory>
  *   WIDTH<TAB><lcd width>      (optional, default 240)
  *   HEIGHT<TAB><lcd height>    (optional, default 320)
+ *   SPEED<TAB><1..4>           (optional, default 1: virtual game clock)
  *
  * Output written here and read by the front end:
  *   frame.raw   240x320 little-endian RGB565 canvas, refreshed ~60 Hz
@@ -28,8 +30,9 @@ import java.nio.charset.Charset;
  *   frame.size  "W H" of the MIDlet's real LCD
  *   audio.pcm   signed 16-bit little-endian stereo PCM at 22050 Hz
  *   input.bin   commands appended by the front end.  Each command is one
- *               whitespace separated line: "K + <keycode>", "K - <keycode>"
- *               or "P" (pump audio).  The host remembers the read offset, so
+ *               whitespace separated line: "K + <keycode>", "K - <keycode>",
+ *               "S <1..4>" (virtual game clock speed) or "P" (pump audio).
+ *               The host remembers the read offset, so
  *               it never truncates or races with the writer; the front end
  *               deletes consumed prefixes when the file grows.
  *
@@ -87,6 +90,7 @@ public class EasyJ2meHost
 		String gameDataDir = null;
 		int width = CANVAS_WIDTH;
 		int height = CANVAS_HEIGHT;
+		int speed = 1;
 		try
 		{
 			String text = readText(new File(dataDir, "start.txt"));
@@ -105,6 +109,7 @@ public class EasyJ2meHost
 				else if (tag.equals("DATA")) gameDataDir = stripTrailingCr(rest);
 				else if (tag.equals("WIDTH")) width = parseInt(stripTrailingCr(rest), CANVAS_WIDTH);
 				else if (tag.equals("HEIGHT")) height = parseInt(stripTrailingCr(rest), CANVAS_HEIGHT);
+				else if (tag.equals("SPEED")) speed = parseInt(stripTrailingCr(rest), 1);
 			}
 		}
 		catch (Throwable t)
@@ -114,6 +119,7 @@ public class EasyJ2meHost
 		}
 		lcdWidth = width;
 		lcdHeight = height;
+		VirtualClock.setSpeed(speed);
 		if (jar == null || jar.length() == 0)
 		{
 			emitStatus(false, "No PATH in start.txt");
@@ -485,6 +491,14 @@ public class EasyJ2meHost
 			return;
 		}
 		String[] parts = line.split("\\s+");
+		if (parts.length >= 2 && parts[0].equals("S"))
+		{
+			int factor;
+			try { factor = Integer.parseInt(parts[1]); }
+			catch (Exception e) { return; }
+			VirtualClock.setSpeed(factor);
+			return;
+		}
 		if (parts.length >= 3 && parts[0].equals("K"))
 		{
 			int key;

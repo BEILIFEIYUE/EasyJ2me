@@ -406,39 +406,82 @@ public class MIDletLoader extends URLClassLoader
 	}
 
 
+	private static boolean isHostClass(String name)
+	{
+		return name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("com.nokia") ||
+			name.startsWith("com.mascotcapsule") || name.startsWith("com.samsung") || name.startsWith("sun.") ||
+			name.startsWith("com.siemens") || name.startsWith("org.recompile") || name.startsWith("org.objectweb");
+	}
+
 	public Class loadClass(String name) throws ClassNotFoundException
 	{
-		InputStream stream;
-		String resource;
-		byte[] code;
+		return loadClass(name, false);
+	}
 
-		if(
-			name.startsWith("java.") || name.startsWith("javax.") || name.startsWith("com.nokia") ||
-			name.startsWith("com.mascotcapsule") || name.startsWith("com.samsung") || name.startsWith("sun.") ||
-			name.startsWith("com.siemens") || name.startsWith("org.recompile")
-			)
+	/* Game speed: the JVM and MIDletLoader.start() both resolve classes through
+	 * the two-argument loadClass, so the main class and its superclasses were
+	 * loaded uninstrumented before.  Instrumenting here covers every MIDlet
+	 * class, including the one that usually holds the game loop. */
+	protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException
+	{
+		if(isHostClass(name))
 		{
-			return loadClass(name, true);
+			return super.loadClass(name, resolve);
 		}
 
-		try
+		synchronized (getClassLoadingLock(name))
 		{
-			resource = name.replace(".", "/") + ".class";
-			stream = super.getResourceAsStream(resource);
+			Class<?> loaded = findLoadedClass(name);
+			if(loaded != null) return loaded;
+
+			String resource = name.replace(".", "/") + ".class";
+			InputStream stream = super.getResourceAsStream(resource);
 			if(stream == null)
 			{
-				throw new ClassNotFoundException(name);
+				/* Not in the MIDlet's JAR: let the parent find it. */
+				return super.loadClass(name, resolve);
 			}
-			code = instrument(stream);
-			stream.close();
-			return defineClass(name, code, 0, code.length);
-		}
-		catch (Exception e)
-		{
-			System.out.println("Error Adapting Class "+name);
-			return null;
-		}
 
+			byte[] raw;
+			try
+			{
+				raw = readAll(stream);
+			}
+			catch (Exception e)
+			{
+				throw new ClassNotFoundException(name, e);
+			}
+			finally
+			{
+				try { stream.close(); } catch (Exception e) { }
+			}
+
+			byte[] code;
+			try
+			{
+				code = instrument(raw);
+			}
+			catch (Throwable t)
+			{
+				code = raw;
+			}
+
+			Class<?> defined;
+			try
+			{
+				defined = defineClass(name, code, 0, code.length);
+			}
+			catch (LinkageError e)
+			{
+				if(code == raw) throw new ClassNotFoundException(name, e);
+				/* An instrumented class the JVM rejects must not take the game
+				 * down: run this class at normal speed instead. */
+				System.out.println("Instrumented class rejected, using original "+name);
+				defined = defineClass(name, raw, 0, raw.length);
+			}
+			if(resolve) resolveClass(defined);
+			return defined;
+		}
 	}
 
 
@@ -499,18 +542,29 @@ public class MIDletLoader extends URLClassLoader
  * Instrumentation
  * ************************************************************** */
 
-	private byte[] instrument(InputStream stream) throws Exception
+	private static byte[] readAll(InputStream stream) throws IOException
 	{
-		// v1.5.10: read the class bytes first and skip ASM entirely when the
-		// constant pool has no "getResourceAsStream" string: the visitor below
-		// only rewrites that one call.  Parsing + rewriting every class with
-		// ASM was a big chunk of the slow class-loading time on the handheld.
 		ByteArrayOutputStream bo = new ByteArrayOutputStream();
 		byte[] buf = new byte[8192];
 		int n;
 		while ((n = stream.read(buf)) > 0) bo.write(buf, 0, n);
-		byte[] raw = bo.toByteArray();
-		if (!containsAscii(raw, "getResourceAsStream")) return raw;
+		return bo.toByteArray();
+	}
+
+	private byte[] instrument(byte[] raw) throws Exception
+	{
+		// v1.5.10: skip ASM entirely when the constant pool has none of the
+		// strings the visitor below rewrites.  Parsing + rewriting every class
+		// with ASM was a big chunk of the slow class-loading time on the
+		// handheld.
+		boolean needsResource = containsAscii(raw, "getResourceAsStream");
+		boolean needsClock = containsAscii(raw, "currentTimeMillis") || containsAscii(raw, "nanoTime")
+				|| containsAscii(raw, "sleep") || containsAscii(raw, "java/util/Timer");
+		if (!needsResource && !needsClock) return raw;
+		/* The bundled ASM only knows class files up to Java 8; rewriting a newer
+		 * one (nest attributes, for instance) produces a class the JVM rejects,
+		 * so those classes are left untouched and run at normal speed. */
+		if (raw.length > 7 && ((raw[6] & 0xFF) << 8 | (raw[7] & 0xFF)) > 52) return raw;
 		ClassReader reader = new ClassReader(raw);
 		ClassWriter writer = new ClassWriter(0);
 		ClassVisitor visitor = new ASMVisitor(writer);
@@ -558,11 +612,39 @@ public class MIDletLoader extends URLClassLoader
 				super(visitor);
 			}
 
+			public void visitTypeInsn(int opcode, String type)
+			{
+				/* Game speed: "new java.util.Timer()" instantiates VirtualTimer,
+				 * which IS-A Timer, so every descriptor stays valid. */
+				if(opcode == NEW && type.equals("java/util/Timer"))
+				{
+					mv.visitTypeInsn(opcode, "org/recompile/mobile/VirtualTimer");
+				}
+				else
+				{
+					mv.visitTypeInsn(opcode, type);
+				}
+			}
+
 			public void visitMethodInsn(int opcode, String owner, String name, String desc)
 			{
 				if(opcode == INVOKEVIRTUAL && name.equals("getResourceAsStream") && owner.equals("java/lang/Class"))
 				{
 					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/Mobile", name, "(Ljava/lang/Class;Ljava/lang/String;)Ljava/io/InputStream;");
+				}
+				else if(opcode == INVOKESTATIC && owner.equals("java/lang/System")
+						&& (name.equals("currentTimeMillis") || name.equals("nanoTime")) && desc.equals("()J"))
+				{
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/VirtualClock", name, desc);
+				}
+				else if(opcode == INVOKESTATIC && owner.equals("java/lang/Thread") && name.equals("sleep")
+						&& (desc.equals("(J)V") || desc.equals("(JI)V")))
+				{
+					mv.visitMethodInsn(INVOKESTATIC, "org/recompile/mobile/VirtualClock", name, desc);
+				}
+				else if(opcode == INVOKESPECIAL && owner.equals("java/util/Timer") && name.equals("<init>"))
+				{
+					mv.visitMethodInsn(opcode, "org/recompile/mobile/VirtualTimer", name, desc);
 				}
 				else
 				{

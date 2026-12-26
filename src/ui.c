@@ -1198,7 +1198,7 @@ static void render_overlay_root(J2meUi *ui, const UiScene *scene)
     const char *subs_en[] = { "Position, scaling, orientation, frame rate", "What each pad input sends to the game",
                               "Phone key layout, volume and frame rate",
                               "Version, runtime and credits", "Leave the running game" };
-    const char *subs_zh[] = { "位置 · 缩放方式 · 旋转方向 · 帧率", "设置实体按键发送给游戏的按键",
+    const char *subs_zh[] = { "位置 · 缩放方式 · 旋转方向 · 帧率 · 游戏速度", "设置实体按键发送给游戏的按键",
                               "手机键位、音量与帧率", "版本、运行时与致谢", "停止当前游戏或退出模拟器" };
     const char *nums[] = { "01", "02", "03", "04", "05" };
     float rows_y = y + 80.0f, row_h = 48.0f, gap = 8.0f;
@@ -1231,7 +1231,8 @@ static const char *display_field_description(int field, bool en)
     if (field == 1) return en ? "Fit keeps aspect; integers never overflow" : "自适应保持比例；整数缩放不超出屏幕";
     if (field == 2) return en ? "Emulated phone screen size (next launch)" : "模拟手机屏幕分辨率（下次启动游戏生效）";
     if (field == 3) return en ? "Rotate the original phone picture" : "旋转原始手机画面";
-    return en ? "Cap frame rate; Auto follows the game" : "限制画面帧率；自动则跟随游戏";
+    if (field == 4) return en ? "Cap frame rate; Auto follows the game" : "限制画面帧率；自动则跟随游戏";
+    return en ? "Virtual game clock; 2x/3x/4x runs the game faster" : "虚拟时钟倍速；2x/3x/4x 让游戏运行更快";
 }
 
 static void render_overlay_display(J2meUi *ui, const UiScene *scene)
@@ -1249,7 +1250,7 @@ static void render_overlay_display(J2meUi *ui, const UiScene *scene)
     overlay_tag_right(ui, x + w - 22.0f, y + 28.0f, "DISPLAY");
 
     float rx = x + 20.0f, rw = w - 40.0f;
-    float rows_y = y + 78.0f, row_h = 56.0f, gap = 5.0f;
+    float rows_y = y + 74.0f, row_h = 48.0f, gap = 4.0f;
     for (int field = 0; field < DISPLAY_FIELD_COUNT; ++field) {
         float ry = rows_y + field * (row_h + gap);
         bool selected = logic->display_focus == field;
@@ -1257,21 +1258,22 @@ static void render_overlay_display(J2meUi *ui, const UiScene *scene)
         SDL_Color border = selected ? color_rgba(255, 184, 77, 190) : color_rgba(44, 67, 97, 220);
         ui_round_outline(ui, rx, ry, rw, row_h, 12.0f, border, bg);
         if (selected) ui_round_rect(ui, rx, ry + 12.0f, 4.0f, row_h - 24.0f, 2.0f, PAL.accent);
-        static const char *field_en[] = { "Position", "Mode", "Screen size", "Orientation", "Frame rate" };
-        static const char *field_zh[] = { "显示位置", "显示方式", "屏幕尺寸", "显示方向", "帧率" };
+        static const char *field_en[] = { "Position", "Mode", "Screen size", "Orientation", "Frame rate", "Game speed" };
+        static const char *field_zh[] = { "显示位置", "显示方式", "屏幕尺寸", "显示方向", "帧率", "游戏速度" };
         const char *value = field == 0 ? settings_position_label(settings->position, en) :
                             field == 1 ? settings_mode_label(settings->mode, en) :
                             field == 2 ? settings_screen_size_label(settings->screen_size) :
                             field == 3 ? settings_orientation_label(settings->orientation, en) :
-                                         settings_frame_rate_label(settings->frame_rate, en);
+                            field == 4 ? settings_frame_rate_label(settings->frame_rate, en) :
+                                         settings_speed_label(settings->speed, en);
         float vw = ui_text_width(ui, FONT_BODY, value);
         float group_x = rx + rw - 16.0f - (vw + 46.0f);
-        ui_text_bold(ui, rx + 16.0f, ry + 1.0f, FONT_BODY, PAL.text, en ? field_en[field] : field_zh[field]);
-        ui_text_ellipsis(ui, rx + 16.0f, ry + 27.0f, FONT_CAPTION, selected ? PAL.muted : PAL.faint,
+        ui_text_bold(ui, rx + 16.0f, ry + 0.0f, FONT_BODY, PAL.text, en ? field_en[field] : field_zh[field]);
+        ui_text_ellipsis(ui, rx + 16.0f, ry + 25.0f, FONT_CAPTION, selected ? PAL.muted : PAL.faint,
                          display_field_description(field, en), group_x - rx - 24.0f);
-        ui_text(ui, group_x, ry + 4.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, "<");
-        ui_text(ui, group_x + 20.0f, ry + 9.0f, FONT_BODY, selected ? PAL.accent_soft : PAL.muted, value);
-        ui_text_right(ui, rx + rw - 16.0f, ry + 4.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, ">");
+        ui_text(ui, group_x, ry + 2.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, "<");
+        ui_text(ui, group_x + 20.0f, ry + 6.0f, FONT_BODY, selected ? PAL.accent_soft : PAL.muted, value);
+        ui_text_right(ui, rx + rw - 16.0f, ry + 2.0f, FONT_TITLE, selected ? PAL.accent : PAL.faint, ">");
     }
 
     int sw = scene->lcd_scale_w > 0 ? scene->lcd_scale_w : ui->width;

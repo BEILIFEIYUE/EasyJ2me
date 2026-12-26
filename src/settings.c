@@ -19,6 +19,7 @@ void settings_defaults(Settings *settings)
     settings->orientation = DISPLAY_ORIENTATION_0;
     settings->sort_mode = PROGRAM_SORT_NAME_ASC;
     settings->frame_rate = FRAME_RATE_AUTO;
+    settings->speed = GAME_SPEED_1X;
     settings->phone = PHONE_GENERAL;   /* J2ME Loader style: feature-phone -1..-5 codes */
     settings->volume = 100;
     settings_reset_mappings(settings);
@@ -83,6 +84,8 @@ const char *settings_screen_size_label(int value)
 }
 bool settings_valid_sort_mode(int value) { return value >= 0 && value < PROGRAM_SORT_COUNT; }
 bool settings_valid_frame_rate(int value) { return value >= 0 && value < FRAME_RATE_CHOICE_COUNT; }
+bool settings_valid_speed(int value) { return value >= 0 && value < GAME_SPEED_CHOICE_COUNT; }
+int settings_speed_factor(int value) { return settings_valid_speed(value) ? value + 1 : 1; }
 bool settings_valid_phone(int value) { return value >= 0 && value < PHONE_MODE_COUNT; }
 bool settings_valid_mapping(int value) { return value >= 0 && value < J2ME_TARGET_CHOICE_COUNT; }
 
@@ -126,6 +129,7 @@ bool settings_load(Settings *settings, const char *path)
         else if (strcmp(key, "orientation") == 0 && settings_valid_orientation(number)) settings->orientation = number;
         else if (strcmp(key, "sort") == 0 && settings_valid_sort_mode(number)) settings->sort_mode = number;
         else if (strcmp(key, "frame_rate") == 0 && settings_valid_frame_rate(number)) settings->frame_rate = number;
+        else if (strcmp(key, "speed") == 0 && settings_valid_speed(number)) settings->speed = number;
         else if (strcmp(key, "phone") == 0 && settings_valid_phone(number)) settings->phone = number;
         else if (strcmp(key, "volume") == 0) {
             if (number < 0) number = 0;
@@ -177,6 +181,7 @@ bool settings_save(const Settings *settings, const char *path)
     fprintf(file, "orientation=%d\n", settings->orientation);
     fprintf(file, "sort=%d\n", settings->sort_mode);
     fprintf(file, "frame_rate=%d\n", settings->frame_rate);
+    fprintf(file, "speed=%d\n", settings_valid_speed(settings->speed) ? settings->speed : GAME_SPEED_1X);
     fprintf(file, "phone=%d\n", settings->phone);
     fprintf(file, "volume=%d\n", settings->volume);
     fprintf(file, "mapping_version=%d\n", 5);
@@ -243,6 +248,17 @@ const char *settings_frame_rate_label(int value, bool english)
         case FRAME_RATE_30: return "30 FPS";
         case FRAME_RATE_15: return "15 FPS";
         default: return english ? "Auto" : "自动";
+    }
+}
+
+const char *settings_speed_label(int value, bool english)
+{
+    (void)english;
+    switch (value) {
+        case GAME_SPEED_2X: return "2x";
+        case GAME_SPEED_3X: return "3x";
+        case GAME_SPEED_4X: return "4x";
+        default: return "1x";
     }
 }
 

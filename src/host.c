@@ -257,6 +257,9 @@ static bool host_write_start_file(const HostPaths *paths)
                       paths->lcd_width > 0 ? paths->lcd_width : HOST_LCD_WIDTH,
                       paths->lcd_height > 0 ? paths->lcd_height : HOST_LCD_HEIGHT) > 0;
     if (ok) {
+        ok = fprintf(file, "SPEED\t%d\n", paths->game_speed > 0 ? paths->game_speed : 1) > 0;
+    }
+    if (ok) {
         ok = fprintf(file, "WORK\t%s\n", paths->work_dir) > 0;
     }
     if (ok && paths->data_dir[0]) {
@@ -836,6 +839,15 @@ bool host_send_key(int keycode, bool press)
     /* v1.5.19: write() already made the line visible to the Java reader through
      * the page cache; the fsync() after every press and release only added
      * storage latency to input handling. */
+    return host_append_input(line);
+}
+
+bool host_send_speed(int factor)
+{
+    if (factor < 1) factor = 1;
+    if (factor > 4) factor = 4;
+    char line[32];
+    snprintf(line, sizeof(line), "S %d", factor);
     return host_append_input(line);
 }
 
