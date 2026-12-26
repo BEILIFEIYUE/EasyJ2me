@@ -277,6 +277,16 @@ int logic_mapping_visible_first(const AppLogic *logic, int visible_rows)
     return first;
 }
 
+int logic_display_visible_first(const AppLogic *logic, int visible_rows)
+{
+    if (!logic || visible_rows <= 0) return 0;
+    int first = logic->display_focus - visible_rows / 2;
+    if (first < 0) first = 0;
+    if (first + visible_rows > DISPLAY_FIELD_COUNT) first = DISPLAY_FIELD_COUNT - visible_rows;
+    if (first < 0) first = 0;
+    return first;
+}
+
 int logic_picker_visible_first(const AppLogic *logic, int visible_rows)
 {
     if (!logic || visible_rows <= 0) return 0;
@@ -324,7 +334,8 @@ static void change_display_setting(AppLogic *logic, int field, int direction, Lo
     else if (field == 3) s->orientation = wrap_index(s->orientation + direction, DISPLAY_ORIENTATION_COUNT);
     else if (field == 4) s->frame_rate = wrap_index(s->frame_rate + direction, FRAME_RATE_CHOICE_COUNT);
     else if (field == 5) s->speed = wrap_index(s->speed + direction, GAME_SPEED_CHOICE_COUNT);
-    else s->hd = wrap_index(s->hd + direction, HD_RENDER_CHOICE_COUNT);
+    else if (field == 6) s->hd = wrap_index(s->hd + direction, HD_RENDER_CHOICE_COUNT);
+    else s->lcd_filter = wrap_index(s->lcd_filter + direction, LCD_FILTER_CHOICE_COUNT);
     add_effect(effects, LOGIC_EFFECT_SAVE_SETTINGS, 0, 0);
 }
 

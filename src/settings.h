@@ -42,7 +42,7 @@ typedef enum ScreenSizePreset {
     SCREEN_SIZE_CHOICE_COUNT
 } ScreenSizePreset;
 
-#define DISPLAY_FIELD_COUNT 7
+#define DISPLAY_FIELD_COUNT 8
 
 typedef enum DisplayOrientation {
     DISPLAY_ORIENTATION_0 = 0,
@@ -82,6 +82,15 @@ typedef enum HdRenderSetting {
     HD_RENDER_4X,
     HD_RENDER_CHOICE_COUNT
 } HdRenderSetting;
+
+/* Post-process picture filter: reconstructs logical game pixels with a
+ * Catmull-Rom bicubic upscale (anti-aliased, crisp) while keeping the
+ * supersampled HD text/vector cells untouched. */
+typedef enum LcdFilterSetting {
+    LCD_FILTER_OFF = 0,
+    LCD_FILTER_SMOOTH,
+    LCD_FILTER_CHOICE_COUNT
+} LcdFilterSetting;
 
 typedef enum FrameRateSetting {
     FRAME_RATE_AUTO = 0,
@@ -168,6 +177,7 @@ typedef struct Settings {
     int frame_rate;
     int speed;               /* GameSpeedSetting */
     int hd;                  /* HdRenderSetting */
+    int lcd_filter;          /* LcdFilterSetting */
     int phone;
     int volume;              /* 0..100 */
     int mapping[MAP_SOURCE_COUNT];
@@ -193,6 +203,7 @@ int settings_speed_factor(int value);
 bool settings_valid_hd(int value);
 /* 1..4: supersampling factor of the game screen. */
 int settings_hd_factor(int value);
+bool settings_valid_lcd_filter(int value);
 bool settings_valid_phone(int value);
 bool settings_valid_mapping(int value);
 
@@ -210,6 +221,7 @@ const char *settings_phone_label(int value, bool english);
 const char *settings_frame_rate_label(int value, bool english);
 const char *settings_speed_label(int value, bool english);
 const char *settings_hd_label(int value, bool english);
+const char *settings_lcd_filter_label(int value, bool english);
 const char *settings_sort_label(int value, bool english);
 const char *settings_source_label(int source, bool english);
 const char *settings_target_label(int target, bool english);

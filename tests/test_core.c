@@ -50,6 +50,7 @@ static void test_settings_defaults_and_roundtrip(void)
     s.frame_rate = FRAME_RATE_30;
     s.speed = GAME_SPEED_3X;
     s.hd = HD_RENDER_3X;
+    s.lcd_filter = LCD_FILTER_OFF;
     s.phone = PHONE_SIEMENS;
     s.volume = 65;
     snprintf(s.data_dir, sizeof(s.data_dir), "/home/games");
@@ -79,7 +80,14 @@ static void test_settings_defaults_and_roundtrip(void)
         Settings fresh;
         settings_defaults(&fresh);
         CHECK(fresh.hd == HD_RENDER_2X, "HD render defaults to 2x");
+        CHECK(fresh.lcd_filter == LCD_FILTER_SMOOTH, "picture filter defaults to smooth");
     }
+    CHECK(loaded.lcd_filter == LCD_FILTER_OFF, "picture filter roundtrip");
+    CHECK(settings_valid_lcd_filter(LCD_FILTER_OFF) && settings_valid_lcd_filter(LCD_FILTER_SMOOTH) &&
+          !settings_valid_lcd_filter(LCD_FILTER_CHOICE_COUNT), "picture filter values are validated");
+    CHECK(strcmp(settings_lcd_filter_label(LCD_FILTER_SMOOTH, false), "细腻") == 0 &&
+          strcmp(settings_lcd_filter_label(LCD_FILTER_OFF, true), "Off") == 0,
+          "picture filter labels");
     CHECK(loaded.phone == PHONE_SIEMENS, "phone roundtrip");
     CHECK(loaded.volume == 65, "volume roundtrip");
     CHECK(strcmp(loaded.data_dir, "/home/games") == 0, "data dir roundtrip");
@@ -353,7 +361,20 @@ static void test_library_navigation_and_prompts(void)
     CHECK(s.hd == (hd_before + 1) % HD_RENDER_CHOICE_COUNT, "A advances the HD render factor");
     logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
     logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
-    CHECK(logic.display_focus == 0, "display rows wrap after the HD render");
+    CHECK(logic.display_focus == 7, "display picture-filter row is reachable");
+    int filter_before = s.lcd_filter;
+    logic_handle_button(&logic, PAD_A, true, &fx);
+    logic_handle_button(&logic, PAD_A, false, &fx);
+    CHECK(s.lcd_filter == (filter_before + 1) % LCD_FILTER_CHOICE_COUNT, "A toggles the picture filter");
+    logic_handle_button(&logic, PAD_DPAD_DOWN, true, &fx);
+    logic_handle_button(&logic, PAD_DPAD_DOWN, false, &fx);
+    CHECK(logic.display_focus == 0, "display rows wrap after the picture filter");
+    CHECK(logic_display_visible_first(&logic, 5) == 0, "display scroll stays at the top near row 0");
+    logic.display_focus = 7;
+    CHECK(logic_display_visible_first(&logic, 5) == DISPLAY_FIELD_COUNT - 5,
+          "display scroll follows the focus to the bottom row");
+    logic.display_focus = 4;
+    CHECK(logic_display_visible_first(&logic, 5) == 2, "display scroll centers the focused row");
     logic_handle_button(&logic, PAD_B, true, &fx);
     CHECK(logic.overlay == OVERLAY_ROOT_MENU, "B returns to the root menu");
     logic_handle_button(&logic, PAD_B, false, &fx);

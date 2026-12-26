@@ -15,6 +15,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef _WIN32
+#include <pthread.h>
+#endif
+
 #include "host.h"
 #include "layout.h"
 #include "logic.h"
@@ -53,6 +57,7 @@ typedef struct GameProfile {
     int frame_rate;
     int speed;
     int hd;
+    int lcd_filter;
     int mapping[MAP_SOURCE_COUNT];
 } GameProfile;
 
@@ -153,6 +158,18 @@ typedef struct App {
     Uint64 focus_release_deadline_ms;
     Uint64 last_present_ms;
     int frame_cap;
+
+    SDL_Texture *shader_texture;
+    int shader_w;
+    int shader_h;
+    uint32_t *shader_pixels;
+    size_t shader_capacity;
+    uint32_t *shader_tmp;
+    size_t shader_tmp_capacity;
+    uint32_t *shader_logical;
+    size_t shader_logical_capacity;
+    unsigned char *shader_detail;
+    size_t shader_detail_capacity;
 
     char toast[512];
     Uint32 toast_until;
@@ -1465,6 +1482,7 @@ static void profile_copy_global(App *app, GameProfile *p)
     p->frame_rate = app->settings.frame_rate;
     p->speed = app->settings.speed;
     p->hd = app->settings.hd;
+    p->lcd_filter = app->settings.lcd_filter;
     memcpy(p->mapping, app->settings.mapping, sizeof(p->mapping));
 }
 
@@ -1482,6 +1500,7 @@ static void profile_save(App *app)
         for (int m = 0; m < MAP_SOURCE_COUNT; ++m) fprintf(f, "\t%d", p->mapping[m]);
         fprintf(f, "\t%d", settings_valid_speed(p->speed) ? p->speed : GAME_SPEED_1X);
         fprintf(f, "\t%d", settings_valid_hd(p->hd) ? p->hd : HD_RENDER_2X);
+        fprintf(f, "\t%d", settings_valid_lcd_filter(p->lcd_filter) ? p->lcd_filter : LCD_FILTER_SMOOTH);
         fputc('\n', f);
     }
     fclose(f);
@@ -1541,6 +1560,12 @@ static void profile_load(App *app)
             n = atoi(field[8 + MAP_SOURCE_COUNT]);
             p->hd = settings_valid_hd(n) ? n : HD_RENDER_2X;
         }
+        /* ... and no picture-filter column: smooth. */
+        p->lcd_filter = LCD_FILTER_SMOOTH;
+        if (nf > 9 + MAP_SOURCE_COUNT) {
+            n = atoi(field[9 + MAP_SOURCE_COUNT]);
+            p->lcd_filter = settings_valid_lcd_filter(n) ? n : LCD_FILTER_SMOOTH;
+        }
         if (idx + 1 > app->profile_count) app->profile_count = idx + 1;
     }
     fclose(f);
@@ -1560,6 +1585,7 @@ static void app_store_game_profile_fields(App *app, int idx)
     p->frame_rate = app->game_settings.frame_rate;
     p->speed = app->game_settings.speed;
     p->hd = app->game_settings.hd;
+    p->lcd_filter = app->game_settings.lcd_filter;
     memcpy(p->mapping, app->game_settings.mapping, sizeof(p->mapping));
 }
 
@@ -1588,6 +1614,7 @@ static void app_begin_profile_edit(App *app)
     app->game_settings.frame_rate = p->frame_rate;
     app->game_settings.speed = p->speed;
     app->game_settings.hd = p->hd;
+    app->game_settings.lcd_filter = p->lcd_filter;
     memcpy(app->game_settings.mapping, p->mapping, sizeof(app->game_settings.mapping));
     app->logic.settings = &app->game_settings;
     app->logic.game_config_enabled = p->enabled;
@@ -1630,6 +1657,8 @@ static void app_apply_profile_for_start(App *app, const char *rel_path)
         app->game_settings.orientation = p->orientation;
         app->game_settings.frame_rate = p->frame_rate;
         app->game_settings.speed = p->speed;
+        app->game_settings.hd = p->hd;
+        app->game_settings.lcd_filter = p->lcd_filter;
         memcpy(app->game_settings.mapping, p->mapping, sizeof(app->game_settings.mapping));
         app->active_profile = idx;
         app->logic.settings = &app->game_settings;
@@ -2261,6 +2290,411 @@ static void audio_open(App *app)
 /* ------------------------------------------------------------------------- */
 
 
+
+/* ------------------------------------------------------------------------- */
+/* Picture-smoothing post-process filter ("画面滤镜 / Picture filter")       */
+/*                                                                           */
+/* J2ME games mostly draw low-resolution bitmap art; with integer supersampling */
+/* every game pixel becomes a hard SxS block (pixel-art look).  This filter    */
+/* detects the uniform logical cells, reconstructs the game picture with a    */
+/* Catmull-Rom bicubic upscale (anti-aliased curves, crisp detail) and keeps   */
+/* any supersampled AA cells (system-font text, vector primitives) untouched.  */
+/* ------------------------------------------------------------------------- */
+
+typedef struct SmoothTap {
+    unsigned short idx[4];
+    short w[4];
+} SmoothTap;
+
+typedef struct SmoothAxisMap {
+    unsigned short s0, s1, w;
+} SmoothAxisMap;
+
+static SmoothTap smooth_x_taps[4096], smooth_y_taps[4096];
+static SmoothAxisMap smooth_src_x[4096], smooth_src_y[4096];
+static unsigned short smooth_cell_x[4096], smooth_cell_y[4096];
+static unsigned char smooth_row_detail[4096];
+static int smooth_cached_ow, smooth_cached_oh, smooth_cached_lw, smooth_cached_lh;
+static int smooth_cached_sw, smooth_cached_sh;
+
+static float smooth_cubic_weight(float d)
+{
+    d = fabsf(d);
+    if (d <= 1.0f) return (1.5f * d - 2.5f) * d * d + 1.0f;
+    if (d < 2.0f) return ((-0.5f * d + 2.5f) * d - 4.0f) * d + 2.0f;
+    return 0.0f;
+}
+
+static void smooth_prepare_taps(int out_n, int in_n, SmoothTap *taps)
+{
+    for (int o = 0; o < out_n && o < 4096; ++o) {
+        double pos = ((double)o + 0.5) * (double)in_n / (double)out_n - 0.5;
+        int i = (int)floor(pos);
+        float f = (float)(pos - i);
+        float ws[4];
+        double sum = 0.0;
+        for (int k = 0; k < 4; ++k) {
+            ws[k] = smooth_cubic_weight(f - (float)(k - 1));
+            sum += ws[k];
+        }
+        if (fabs(sum) < 1e-6) sum = 1.0;
+        for (int k = 0; k < 4; ++k) {
+            int si = i - 1 + k;
+            if (si < 0) si = 0; else if (si >= in_n) si = in_n - 1;
+            taps[o].idx[k] = (unsigned short)si;
+            float v = (float)(ws[k] / sum * 4096.0);
+            taps[o].w[k] = (short)(v >= 0.0f ? v + 0.5f : v - 0.5f);
+        }
+    }
+}
+
+static void smooth_map_axis(int i, int out_n, int src_n, SmoothAxisMap *map)
+{
+    long long denom = 2LL * out_n;
+    long long num = (long long)(2 * i + 1) * src_n - out_n;
+    if (num <= 0) {
+        map->s0 = 0; map->s1 = 0; map->w = 0;
+        return;
+    }
+    if (num >= (long long)(src_n - 1) * denom) {
+        map->s0 = (unsigned short)(src_n - 1);
+        map->s1 = (unsigned short)(src_n - 1);
+        map->w = 0;
+        return;
+    }
+    int base = (int)(num / denom);
+    long long rem = num - (long long)base * denom;
+    int frac = (int)((rem * 256 + denom / 2) / denom);
+    if (frac < 0) frac = 0; else if (frac > 256) frac = 256;
+    map->s0 = (unsigned short)base;
+    map->s1 = (unsigned short)(base + 1);
+    map->w = (unsigned short)frac;
+}
+
+static void app_shader_prepare_coords(int out_w, int out_h, int lw, int lh, int sw, int sh)
+{
+    if (out_w == smooth_cached_ow && out_h == smooth_cached_oh && lw == smooth_cached_lw
+            && lh == smooth_cached_lh && sw == smooth_cached_sw && sh == smooth_cached_sh) return;
+    smooth_cached_ow = out_w; smooth_cached_oh = out_h;
+    smooth_cached_lw = lw; smooth_cached_lh = lh;
+    smooth_cached_sw = sw; smooth_cached_sh = sh;
+    smooth_prepare_taps(out_w, lw, smooth_x_taps);
+    smooth_prepare_taps(out_h, lh, smooth_y_taps);
+    for (int x = 0; x < out_w && x < 4096; ++x) {
+        int cx = (int)(((long long)(2 * x + 1) * lw) / (2 * out_w));
+        if (cx < 0) cx = 0; else if (cx >= lw) cx = lw - 1;
+        smooth_cell_x[x] = (unsigned short)cx;
+        smooth_map_axis(x, out_w, sw, &smooth_src_x[x]);
+    }
+    for (int y = 0; y < out_h && y < 4096; ++y) {
+        int cy = (int)(((long long)(2 * y + 1) * lh) / (2 * out_h));
+        if (cy < 0) cy = 0; else if (cy >= lh) cy = lh - 1;
+        smooth_cell_y[y] = (unsigned short)cy;
+        smooth_map_axis(y, out_h, sh, &smooth_src_y[y]);
+    }
+}
+
+static inline int smooth_min4(int a, int b, int c, int d)
+{
+    int m = a < b ? a : b;
+    int n = c < d ? c : d;
+    return m < n ? m : n;
+}
+
+static inline int smooth_max4(int a, int b, int c, int d)
+{
+    int m = a > b ? a : b;
+    int n = c > d ? c : d;
+    return m > n ? m : n;
+}
+
+static inline uint32_t smooth_pack(int r, int g, int b)
+{
+    return 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+}
+
+static inline void smooth_rgb565(uint16_t p, int *r, int *g, int *b)
+{
+    int r5 = (p >> 11) & 0x1F;
+    int g6 = (p >> 5) & 0x3F;
+    int b5 = p & 0x1F;
+    *r = (r5 << 3) | (r5 >> 2);
+    *g = (g6 << 2) | (g6 >> 4);
+    *b = (b5 << 3) | (b5 >> 2);
+}
+
+/* Builds the logical grid (one colour per game pixel) and the horizontal
+ * bicubic pass for a slice of logical rows.  Uniform cells are the normal
+ * bitmap-art case; non-uniform SxS cells (anti-aliased vector text) are
+ * flagged so the final pass can keep their supersampled pixels untouched.
+ * Bicubic overshoot is clamped to the local tap range (anti-ringing) so
+ * edges get smooth anti-aliasing without bright/dark halos. */
+static void app_shader_build_h_rows(App *app, int out_w, int lw, int sw, int S, int ly0, int ly1)
+{
+    const uint16_t *src = app->lcd_pixels;
+    const int samples = S * S;
+    for (int ly = ly0; ly < ly1; ++ly) {
+        uint32_t *lrow = app->shader_logical + (size_t)ly * (size_t)lw;
+        unsigned char *drow = app->shader_detail + (size_t)ly * (size_t)lw;
+        unsigned char has_detail = 0;
+        int sy = ly * S;
+        for (int lx = 0; lx < lw; ++lx) {
+            int sx = lx * S;
+            uint16_t p0 = src[(size_t)sy * (size_t)sw + (size_t)sx];
+            bool uniform = true;
+            int sr = 0, sg = 0, sb = 0;
+            for (int dy = 0; dy < S; ++dy) {
+                const uint16_t *row = src + (size_t)(sy + dy) * (size_t)sw + (size_t)sx;
+                for (int dx = 0; dx < S; ++dx) {
+                    uint16_t p = row[dx];
+                    if (p != p0) uniform = false;
+                    int r, g, b;
+                    smooth_rgb565(p, &r, &g, &b);
+                    sr += r;
+                    sg += g;
+                    sb += b;
+                }
+            }
+            if (uniform) {
+                int r, g, b;
+                smooth_rgb565(p0, &r, &g, &b);
+                lrow[lx] = smooth_pack(r, g, b);
+                drow[lx] = 0;
+            } else {
+                lrow[lx] = smooth_pack(sr / samples, sg / samples, sb / samples);
+                drow[lx] = 1;
+                has_detail = 1;
+            }
+        }
+        smooth_row_detail[ly] = has_detail;
+        uint32_t *tr = app->shader_tmp + (size_t)ly * (size_t)out_w;
+        for (int x = 0; x < out_w; ++x) {
+            const SmoothTap *tp = &smooth_x_taps[x];
+            uint32_t p0 = lrow[tp->idx[0]], p1 = lrow[tp->idx[1]];
+            uint32_t p2 = lrow[tp->idx[2]], p3 = lrow[tp->idx[3]];
+            int w0 = tp->w[0], w1 = tp->w[1], w2 = tp->w[2], w3 = tp->w[3];
+            int r0 = (int)((p0 >> 16) & 0xFF), r1 = (int)((p1 >> 16) & 0xFF);
+            int r2 = (int)((p2 >> 16) & 0xFF), r3 = (int)((p3 >> 16) & 0xFF);
+            int g0 = (int)((p0 >> 8) & 0xFF), g1 = (int)((p1 >> 8) & 0xFF);
+            int g2 = (int)((p2 >> 8) & 0xFF), g3 = (int)((p3 >> 8) & 0xFF);
+            int b0 = (int)(p0 & 0xFF), b1 = (int)(p1 & 0xFF);
+            int b2 = (int)(p2 & 0xFF), b3 = (int)(p3 & 0xFF);
+            int r = (r0 * w0 + r1 * w1 + r2 * w2 + r3 * w3 + 2048) >> 12;
+            int g = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + 2048) >> 12;
+            int b = (b0 * w0 + b1 * w1 + b2 * w2 + b3 * w3 + 2048) >> 12;
+            int rlo = smooth_min4(r0, r1, r2, r3), rhi = smooth_max4(r0, r1, r2, r3);
+            int glo = smooth_min4(g0, g1, g2, g3), ghi = smooth_max4(g0, g1, g2, g3);
+            int blo = smooth_min4(b0, b1, b2, b3), bhi = smooth_max4(b0, b1, b2, b3);
+            if (r < rlo) r = rlo; else if (r > rhi) r = rhi;
+            if (g < glo) g = glo; else if (g > ghi) g = ghi;
+            if (b < blo) b = blo; else if (b > bhi) b = bhi;
+            tr[x] = smooth_pack(r, g, b);
+        }
+    }
+}
+
+static inline uint32_t app_shader_source_bilinear(const App *app, int sw, int sh,
+        const SmoothAxisMap *xm, const SmoothAxisMap *ym)
+{
+    const uint16_t *r0 = app->lcd_pixels + (size_t)ym->s0 * (size_t)sw;
+    const uint16_t *r1 = app->lcd_pixels + (size_t)ym->s1 * (size_t)sw;
+    int wx = xm->w, ax = 256 - wx;
+    int wy = ym->w, ay = 256 - wy;
+    int ar, ag, ab, br, bg, bb, cr, cg, cb, dr, dg, db;
+    smooth_rgb565(r0[xm->s0], &ar, &ag, &ab);
+    smooth_rgb565(r0[xm->s1], &br, &bg, &bb);
+    smooth_rgb565(r1[xm->s0], &cr, &cg, &cb);
+    smooth_rgb565(r1[xm->s1], &dr, &dg, &db);
+    int w00 = ax * ay, w10 = wx * ay, w01 = ax * wy, w11 = wx * wy;
+    int r = (ar * w00 + br * w10 + cr * w01 + dr * w11 + 32768) >> 16;
+    int g = (ag * w00 + bg * w10 + cg * w01 + dg * w11 + 32768) >> 16;
+    int b = (ab * w00 + bb * w10 + cb * w01 + db * w11 + 32768) >> 16;
+    (void)sh;
+    return smooth_pack(r, g, b);
+}
+
+/* Vertical bicubic pass: produces the final output rows. */
+static void app_shader_v_rows(App *app, int out_w, int out_h, int lw, int sw, int sh, int y0, int y1)
+{
+    for (int y = y0; y < y1; ++y) {
+        const SmoothTap *tp = &smooth_y_taps[y];
+        const uint32_t *rows[4];
+        rows[0] = app->shader_tmp + (size_t)tp->idx[0] * (size_t)out_w;
+        rows[1] = app->shader_tmp + (size_t)tp->idx[1] * (size_t)out_w;
+        rows[2] = app->shader_tmp + (size_t)tp->idx[2] * (size_t)out_w;
+        rows[3] = app->shader_tmp + (size_t)tp->idx[3] * (size_t)out_w;
+        int w0 = tp->w[0], w1 = tp->w[1], w2 = tp->w[2], w3 = tp->w[3];
+        uint32_t *dst = app->shader_pixels + (size_t)y * (size_t)out_w;
+        int cy = smooth_cell_y[y];
+        bool row_detail = smooth_row_detail[cy] != 0;
+        const unsigned char *drow = row_detail
+                ? app->shader_detail + (size_t)cy * (size_t)lw : NULL;
+        const SmoothAxisMap ym = smooth_src_y[y];
+        for (int x = 0; x < out_w; ++x) {
+            if (drow) {
+                int cx = smooth_cell_x[x];
+                bool near_detail = false;
+                for (int dy = -1; dy <= 1 && !near_detail; ++dy) {
+                    int ny2 = cy + dy;
+                    if (ny2 < 0 || ny2 >= smooth_cached_lh) continue;
+                    const unsigned char *nr = app->shader_detail + (size_t)ny2 * (size_t)lw;
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        int nx2 = cx + dx;
+                        if (nx2 < 0 || nx2 >= lw) continue;
+                        if (nr[nx2]) { near_detail = true; break; }
+                    }
+                }
+                if (near_detail) {
+                    dst[x] = app_shader_source_bilinear(app, sw, sh, &smooth_src_x[x], &ym);
+                    continue;
+                }
+            }
+            uint32_t p0 = rows[0][x], p1 = rows[1][x], p2 = rows[2][x], p3 = rows[3][x];
+            int r0 = (int)((p0 >> 16) & 0xFF), r1 = (int)((p1 >> 16) & 0xFF);
+            int r2 = (int)((p2 >> 16) & 0xFF), r3 = (int)((p3 >> 16) & 0xFF);
+            int g0 = (int)((p0 >> 8) & 0xFF), g1 = (int)((p1 >> 8) & 0xFF);
+            int g2 = (int)((p2 >> 8) & 0xFF), g3 = (int)((p3 >> 8) & 0xFF);
+            int b0 = (int)(p0 & 0xFF), b1 = (int)(p1 & 0xFF);
+            int b2 = (int)(p2 & 0xFF), b3 = (int)(p3 & 0xFF);
+            int r = (r0 * w0 + r1 * w1 + r2 * w2 + r3 * w3 + 2048) >> 12;
+            int g = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + 2048) >> 12;
+            int b = (b0 * w0 + b1 * w1 + b2 * w2 + b3 * w3 + 2048) >> 12;
+            int rlo = smooth_min4(r0, r1, r2, r3), rhi = smooth_max4(r0, r1, r2, r3);
+            int glo = smooth_min4(g0, g1, g2, g3), ghi = smooth_max4(g0, g1, g2, g3);
+            int blo = smooth_min4(b0, b1, b2, b3), bhi = smooth_max4(b0, b1, b2, b3);
+            if (r < rlo) r = rlo; else if (r > rhi) r = rhi;
+            if (g < glo) g = glo; else if (g > ghi) g = ghi;
+            if (b < blo) b = blo; else if (b > bhi) b = bhi;
+            dst[x] = smooth_pack(r, g, b);
+        }
+    }
+}
+
+#ifndef _WIN32
+typedef struct ShaderRowJob {
+    App *app;
+    int out_w, out_h, lw, sw, sh, S, y0, y1;
+} ShaderRowJob;
+
+static void *app_shader_build_h_worker(void *arg)
+{
+    ShaderRowJob *job = (ShaderRowJob *)arg;
+    app_shader_build_h_rows(job->app, job->out_w, job->lw, job->sw, job->S, job->y0, job->y1);
+    return NULL;
+}
+
+static void *app_shader_v_worker(void *arg)
+{
+    ShaderRowJob *job = (ShaderRowJob *)arg;
+    app_shader_v_rows(job->app, job->out_w, job->out_h, job->lw, job->sw, job->sh, job->y0, job->y1);
+    return NULL;
+}
+#endif
+
+static bool app_update_shader_texture(App *app, int out_w, int out_h)
+{
+    if (out_w <= 0 || out_h <= 0 || out_w > 4096 || out_h > 4096) return false;
+    if (!app->lcd_pixels || app->lcd_width <= 0 || app->lcd_height <= 0 ||
+        app->frame_width <= 0 || app->frame_height <= 0) return false;
+    int lw = app->lcd_width;
+    int lh = app->lcd_height;
+    int sw = app->frame_width, sh = app->frame_height;
+    if (sw <= 0 || sh <= 0) return false;
+    int S = 1;
+    if (sw != lw || sh != lh) {
+        int sx = (sw % lw == 0) ? sw / lw : 0;
+        int sy = (sh % lh == 0) ? sh / lh : 0;
+        if (sx > 0 && sx == sy) S = sx;
+        else { lw = sw; lh = sh; S = 1; }
+    }
+    if (!app->shader_texture || app->shader_w != out_w || app->shader_h != out_h) {
+        SDL_Texture *tex = SDL_CreateTexture(app->renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                             out_w, out_h);
+        if (!tex) return false;
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
+        if (app->shader_texture) SDL_DestroyTexture(app->shader_texture);
+        app->shader_texture = tex;
+        app->shader_w = out_w;
+        app->shader_h = out_h;
+    }
+    size_t need = (size_t)out_w * (size_t)out_h;
+    if (app->shader_capacity < need) {
+        uint32_t *grown = (uint32_t *)realloc(app->shader_pixels, need * sizeof(uint32_t));
+        if (!grown) return false;
+        app->shader_pixels = grown;
+        app->shader_capacity = need;
+    }
+    size_t tmp_need = (size_t)out_w * (size_t)lh;
+    if (app->shader_tmp_capacity < tmp_need) {
+        uint32_t *grown = (uint32_t *)realloc(app->shader_tmp, tmp_need * sizeof(uint32_t));
+        if (!grown) return false;
+        app->shader_tmp = grown;
+        app->shader_tmp_capacity = tmp_need;
+    }
+    size_t logical_need = (size_t)lw * (size_t)lh;
+    if (app->shader_logical_capacity < logical_need) {
+        uint32_t *grown = (uint32_t *)realloc(app->shader_logical, logical_need * sizeof(uint32_t));
+        if (!grown) return false;
+        app->shader_logical = grown;
+        app->shader_logical_capacity = logical_need;
+    }
+    if (app->shader_detail_capacity < logical_need) {
+        unsigned char *grown = (unsigned char *)realloc(app->shader_detail, logical_need);
+        if (!grown) return false;
+        app->shader_detail = grown;
+        app->shader_detail_capacity = logical_need;
+    }
+    app_shader_prepare_coords(out_w, out_h, lw, lh, sw, sh);
+
+    int cpus = SDL_GetCPUCount();
+    if (cpus < 1) cpus = 1;
+    if (cpus > 4) cpus = 4;
+    int nthreads = cpus;
+    if ((long long)out_w * out_h < 60000 || lh < nthreads * 16) nthreads = 1;
+#ifndef _WIN32
+    if (nthreads > 1) {
+        ShaderRowJob jobs[4];
+        pthread_t tids[4];
+        int ycut[5];
+        for (int i = 0; i <= nthreads; ++i) ycut[i] = lh * i / nthreads;
+        int created = 0, failed[4], failed_count = 0;
+        for (int i = 1; i < nthreads; ++i) {
+            jobs[i].app = app; jobs[i].out_w = out_w; jobs[i].out_h = out_h;
+            jobs[i].lw = lw; jobs[i].sw = sw; jobs[i].sh = sh; jobs[i].S = S;
+            jobs[i].y0 = ycut[i]; jobs[i].y1 = ycut[i + 1];
+            if (pthread_create(&tids[created], NULL, app_shader_build_h_worker, &jobs[i]) == 0) created++;
+            else failed[failed_count++] = i;
+        }
+        app_shader_build_h_rows(app, out_w, lw, sw, S, ycut[0], ycut[1]);
+        for (int f = 0; f < failed_count; ++f) {
+            int i = failed[f];
+            app_shader_build_h_rows(app, out_w, lw, sw, S, ycut[i], ycut[i + 1]);
+        }
+        for (int i = 0; i < created; ++i) pthread_join(tids[i], NULL);
+
+        for (int i = 0; i <= nthreads; ++i) ycut[i] = out_h * i / nthreads;
+        created = 0; failed_count = 0;
+        for (int i = 1; i < nthreads; ++i) {
+            jobs[i].y0 = ycut[i]; jobs[i].y1 = ycut[i + 1];
+            if (pthread_create(&tids[created], NULL, app_shader_v_worker, &jobs[i]) == 0) created++;
+            else failed[failed_count++] = i;
+        }
+        app_shader_v_rows(app, out_w, out_h, lw, sw, sh, ycut[0], ycut[1]);
+        for (int f = 0; f < failed_count; ++f) {
+            int i = failed[f];
+            app_shader_v_rows(app, out_w, out_h, lw, sw, sh, ycut[i], ycut[i + 1]);
+        }
+        for (int i = 0; i < created; ++i) pthread_join(tids[i], NULL);
+    } else
+#endif
+    {
+        app_shader_build_h_rows(app, out_w, lw, sw, S, 0, lh);
+        app_shader_v_rows(app, out_w, out_h, lw, sw, sh, 0, out_h);
+    }
+    SDL_UpdateTexture(app->shader_texture, NULL, app->shader_pixels, out_w * 4);
+    return true;
+}
+
 static void render_scene(App *app)
 {
     J2meUi *ui = &app->ui;
@@ -2323,6 +2757,13 @@ static void render_scene(App *app)
     scene.lcd_center_y = (int)lroundf(view.center_y + offset_y);
 
     if (app->frame_dirty) app_update_lcd_texture(app);
+    if (settings->lcd_filter == LCD_FILTER_SMOOTH && app->lcd_frame_valid) {
+        int pwd = (int)lroundf(scene.lcd_dst_w * ui->scale);
+        int phd = (int)lroundf(scene.lcd_dst_h * ui->scale);
+        if (pwd < 1) pwd = 1;
+        if (phd < 1) phd = 1;
+        if (app_update_shader_texture(app, pwd, phd)) scene.lcd_texture = app->shader_texture;
+    }
 
     ui_draw_scene(ui, &scene);
     SDL_RenderPresent(app->renderer);
@@ -2514,6 +2955,9 @@ static void prepare_capture_scenario(App *app)
             app->profiles[0].mode = DISPLAY_MODE_AUTO;
             app->profiles[0].orientation = DISPLAY_ORIENTATION_0;
             app->profiles[0].frame_rate = FRAME_RATE_AUTO;
+            app->profiles[0].speed = GAME_SPEED_1X;
+            app->profiles[0].hd = HD_RENDER_2X;
+            app->profiles[0].lcd_filter = LCD_FILTER_SMOOTH;
             memcpy(app->profiles[0].mapping, app->settings.mapping, sizeof(app->profiles[0].mapping));
             app->profile_count = 1;
             app->logic.program_focus = 0;
@@ -3031,6 +3475,11 @@ int main(int argc, char *argv[])
         if (app.audio_dev) SDL_CloseAudioDevice(app.audio_dev);
         ui_shutdown(&app.ui);
         SDL_DestroyTexture(app.lcd_texture);
+        if (app.shader_texture) SDL_DestroyTexture(app.shader_texture);
+        free(app.shader_pixels);
+        free(app.shader_tmp);
+        free(app.shader_logical);
+        free(app.shader_detail);
         SDL_DestroyRenderer(app.renderer);
         SDL_DestroyWindow(app.window);
         SDL_Quit();
@@ -3131,6 +3580,11 @@ int main(int argc, char *argv[])
     ui_shutdown(&app.ui);
     if (app.controller) SDL_GameControllerClose(app.controller);
     if (app.lcd_texture) SDL_DestroyTexture(app.lcd_texture);
+    if (app.shader_texture) SDL_DestroyTexture(app.shader_texture);
+    free(app.shader_pixels);
+    free(app.shader_tmp);
+    free(app.shader_logical);
+    free(app.shader_detail);
     if (app.renderer) SDL_DestroyRenderer(app.renderer);
     if (app.window) SDL_DestroyWindow(app.window);
     SDL_Quit();

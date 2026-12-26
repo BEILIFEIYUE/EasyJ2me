@@ -125,6 +125,7 @@ void logic_set_directory_count(AppLogic *logic, int dir_count);
 void logic_move_program_focus(AppLogic *logic, int delta);
 void logic_handle_button(AppLogic *logic, int pad, bool pressed, LogicEffects *effects);
 int logic_mapping_visible_first(const AppLogic *logic, int visible_rows);
+int logic_display_visible_first(const AppLogic *logic, int visible_rows);
 int logic_picker_visible_first(const AppLogic *logic, int visible_rows);
 int logic_mapping_count(void);
 int logic_picker_count(void);
