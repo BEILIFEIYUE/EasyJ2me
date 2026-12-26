@@ -1,6 +1,7 @@
 package org.recompile.freej2me;
 
 import org.recompile.mobile.MIDletLoader;
+import org.recompile.mobile.PlatformImage;
 import org.recompile.mobile.Mobile;
 import org.recompile.mobile.MobilePlatform;
 import org.recompile.mobile.PlatformPlayer;
@@ -23,11 +24,13 @@ import java.nio.charset.Charset;
  *   WIDTH<TAB><lcd width>      (optional, default 240)
  *   HEIGHT<TAB><lcd height>    (optional, default 320)
  *   SPEED<TAB><1..4>           (optional, default 1: virtual game clock)
+ *   HD<TAB><1..4>              (optional, default 1: supersampling factor)
  *
  * Output written here and read by the front end:
- *   frame.raw   240x320 little-endian RGB565 canvas, refreshed ~60 Hz
+ *   frame.raw   little-endian RGB565 canvas, refreshed ~60 Hz; its size is
+ *               the MIDlet's LCD times the HD factor
  *   frame.seq   one byte, incremented after each complete frame
- *   frame.size  "W H" of the MIDlet's real LCD
+ *   frame.size  "W H" of the frame just written
  *   audio.pcm   signed 16-bit little-endian stereo PCM at 22050 Hz
  *   input.bin   commands appended by the front end.  Each command is one
  *               whitespace separated line: "K + <keycode>", "K - <keycode>",
@@ -43,6 +46,8 @@ public class EasyJ2meHost
 {
 	private static final int CANVAS_WIDTH = 240;
 	private static final int CANVAS_HEIGHT = 320;
+	/* Largest supersampled frame edge the front end reads. */
+	private static final int MAX_FRAME_DIM = 2048;
 
 	private static volatile int lcdWidth = CANVAS_WIDTH;
 	private static volatile int lcdHeight = CANVAS_HEIGHT;
@@ -91,6 +96,7 @@ public class EasyJ2meHost
 		int width = CANVAS_WIDTH;
 		int height = CANVAS_HEIGHT;
 		int speed = 1;
+		int hd = 1;
 		try
 		{
 			String text = readText(new File(dataDir, "start.txt"));
@@ -110,6 +116,7 @@ public class EasyJ2meHost
 				else if (tag.equals("WIDTH")) width = parseInt(stripTrailingCr(rest), CANVAS_WIDTH);
 				else if (tag.equals("HEIGHT")) height = parseInt(stripTrailingCr(rest), CANVAS_HEIGHT);
 				else if (tag.equals("SPEED")) speed = parseInt(stripTrailingCr(rest), 1);
+				else if (tag.equals("HD")) hd = parseInt(stripTrailingCr(rest), 1);
 			}
 		}
 		catch (Throwable t)
@@ -120,6 +127,11 @@ public class EasyJ2meHost
 		lcdWidth = width;
 		lcdHeight = height;
 		VirtualClock.setSpeed(speed);
+		/* Supersampling must not push the frame past what the front end reads,
+		 * nor past a sane memory and bandwidth budget. */
+		while (hd > 1 && ((long)width * hd > MAX_FRAME_DIM || (long)height * hd > MAX_FRAME_DIM
+				|| (long)width * (long)height * hd * hd > 2500000L)) hd--;
+		PlatformImage.renderScale = hd;
 		if (jar == null || jar.length() == 0)
 		{
 			emitStatus(false, "No PATH in start.txt");
@@ -144,7 +156,7 @@ public class EasyJ2meHost
 			// Both processes share the OS page cache, so the native side still
 			// sees the new frame as soon as frame.seq is bumped.
 			frameFile = new RandomAccessFile(new File(dataDir, "frame.raw"), "rw");
-			int frameBytes = lcdWidth * lcdHeight * 2;
+			int frameBytes = lcdWidth * PlatformImage.scale() * lcdHeight * PlatformImage.scale() * 2;
 			frameFile.setLength(frameBytes);
 			frameFile.seek(0);
 			frameFile.write(new byte[frameBytes]);
@@ -530,7 +542,7 @@ public class EasyJ2meHost
 			java.awt.image.BufferedImage image = Mobile.getPlatform().getCanvasRaster();
 			int w = image.getWidth();
 			int h = image.getHeight();
-			if (w <= 0 || h <= 0 || w > 800 || h > 800) return;
+			if (w <= 0 || h <= 0 || w > MAX_FRAME_DIM || h > MAX_FRAME_DIM) return;
 			// v1.5.7: reuse the conversion buffers (previously a fresh int[w*h]
 			// and byte[w*h*2] were allocated every frame -> constant GC work on
 			// the handheld).

@@ -260,6 +260,9 @@ static bool host_write_start_file(const HostPaths *paths)
         ok = fprintf(file, "SPEED\t%d\n", paths->game_speed > 0 ? paths->game_speed : 1) > 0;
     }
     if (ok) {
+        ok = fprintf(file, "HD\t%d\n", paths->hd_scale > 0 ? paths->hd_scale : 1) > 0;
+    }
+    if (ok) {
         ok = fprintf(file, "WORK\t%s\n", paths->work_dir) > 0;
     }
     if (ok && paths->data_dir[0]) {
@@ -884,9 +887,9 @@ void host_lcd_size(int *lcd_width, int *lcd_height)
     if (lcd_height) *lcd_height = g_host.lcd_height;
 }
 
-bool host_take_frame(uint16_t *out, int *lcd_width, int *lcd_height)
+bool host_take_frame(uint16_t *out, size_t capacity_pixels, int *lcd_width, int *lcd_height)
 {
-    if (!out) return false;
+    if (!out || capacity_pixels == 0) return false;
     if (g_host.frame_fd < 0 || g_host.seq_fd < 0) {
         char path[1200];
         if (g_host.frame_fd < 0) {
@@ -904,13 +907,15 @@ bool host_take_frame(uint16_t *out, int *lcd_width, int *lcd_height)
     if (easy_read(g_host.seq_fd, &seq, 1) != 1) return false;
     if ((int)seq == g_host.last_seq) return false;
     g_host.last_seq = (int)seq;
-    /* The LCD size is chosen per emulated phone (320x240, 240x320, ...), so the
-     * frame file is w*h little-endian RGB565 with w from frame.size.  The Java
-     * host writes frame.size BEFORE bumping frame.seq, so the two always agree. */
+    /* The LCD size is chosen per emulated phone (320x240, 240x320, ...) and the
+     * frame is supersampled by the HD factor, so the frame file is w*h
+     * little-endian RGB565 with w from frame.size.  The Java host writes
+     * frame.size BEFORE bumping frame.seq, so the two always agree. */
     host_lcd_size(lcd_width, lcd_height);
     int w = g_host.lcd_width, h = g_host.lcd_height;
-    size_t want = (size_t)w * (size_t)h * 2;
     if (w <= 0 || h <= 0 || w > HOST_LCD_MAX_WIDTH || h > HOST_LCD_MAX_HEIGHT) return false;
+    if ((size_t)w * (size_t)h > capacity_pixels) return false;
+    size_t want = (size_t)w * (size_t)h * 2;
     if (easy_seek(g_host.frame_fd, 0, 0) != 0) return false;
     unsigned char *bytes = (unsigned char *)out;
     size_t got = 0;

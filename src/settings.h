@@ -42,7 +42,7 @@ typedef enum ScreenSizePreset {
     SCREEN_SIZE_CHOICE_COUNT
 } ScreenSizePreset;
 
-#define DISPLAY_FIELD_COUNT 6
+#define DISPLAY_FIELD_COUNT 7
 
 typedef enum DisplayOrientation {
     DISPLAY_ORIENTATION_0 = 0,
@@ -71,6 +71,17 @@ typedef enum GameSpeedSetting {
     GAME_SPEED_4X,
     GAME_SPEED_CHOICE_COUNT
 } GameSpeedSetting;
+
+/* Whole-frame supersampling: the MIDlet screen is rendered at this many
+ * times the phone resolution (text re-rasterised with anti-aliasing) and the
+ * front end scales the frame down to the handheld screen. */
+typedef enum HdRenderSetting {
+    HD_RENDER_1X = 0,
+    HD_RENDER_2X,
+    HD_RENDER_3X,
+    HD_RENDER_4X,
+    HD_RENDER_CHOICE_COUNT
+} HdRenderSetting;
 
 typedef enum FrameRateSetting {
     FRAME_RATE_AUTO = 0,
@@ -156,6 +167,7 @@ typedef struct Settings {
     int sort_mode;
     int frame_rate;
     int speed;               /* GameSpeedSetting */
+    int hd;                  /* HdRenderSetting */
     int phone;
     int volume;              /* 0..100 */
     int mapping[MAP_SOURCE_COUNT];
@@ -178,6 +190,9 @@ bool settings_valid_frame_rate(int value);
 bool settings_valid_speed(int value);
 /* 1..4: how many times faster than real time the MIDlet clock runs. */
 int settings_speed_factor(int value);
+bool settings_valid_hd(int value);
+/* 1..4: supersampling factor of the game screen. */
+int settings_hd_factor(int value);
 bool settings_valid_phone(int value);
 bool settings_valid_mapping(int value);
 
@@ -194,6 +209,7 @@ const char *settings_orientation_label(int value, bool english);
 const char *settings_phone_label(int value, bool english);
 const char *settings_frame_rate_label(int value, bool english);
 const char *settings_speed_label(int value, bool english);
+const char *settings_hd_label(int value, bool english);
 const char *settings_sort_label(int value, bool english);
 const char *settings_source_label(int source, bool english);
 const char *settings_target_label(int target, bool english);

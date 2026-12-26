@@ -323,7 +323,8 @@ static void change_display_setting(AppLogic *logic, int field, int direction, Lo
     else if (field == 2) s->screen_size = wrap_index(s->screen_size + direction, SCREEN_SIZE_CHOICE_COUNT);
     else if (field == 3) s->orientation = wrap_index(s->orientation + direction, DISPLAY_ORIENTATION_COUNT);
     else if (field == 4) s->frame_rate = wrap_index(s->frame_rate + direction, FRAME_RATE_CHOICE_COUNT);
-    else s->speed = wrap_index(s->speed + direction, GAME_SPEED_CHOICE_COUNT);
+    else if (field == 5) s->speed = wrap_index(s->speed + direction, GAME_SPEED_CHOICE_COUNT);
+    else s->hd = wrap_index(s->hd + direction, HD_RENDER_CHOICE_COUNT);
     add_effect(effects, LOGIC_EFFECT_SAVE_SETTINGS, 0, 0);
 }
 

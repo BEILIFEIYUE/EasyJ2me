@@ -27,8 +27,6 @@
 
 #define EASYJ2ME_VERSION "0.3.0"
 #define MAX_PATH_LEN 1024
-#define LCD_MAX_WIDTH 800
-#define LCD_MAX_HEIGHT 800
 #define FAVORITES_MAX 16384
 /* 8-way pad synthesis: the D-pad and the left stick are merged into one
  * logical 8-way direction set for the MIDlet (J2ME itself only has 4-way key
@@ -54,6 +52,7 @@ typedef struct GameProfile {
     int orientation;
     int frame_rate;
     int speed;
+    int hd;
     int mapping[MAP_SOURCE_COUNT];
 } GameProfile;
 
@@ -125,9 +124,13 @@ typedef struct App {
     bool about_overlay;
     char runtime_error[512];
 
-    uint16_t lcd_pixels[LCD_MAX_WIDTH * LCD_MAX_HEIGHT];
-    int lcd_width;
+    uint16_t *lcd_pixels;          /* newest frame, device resolution, RGB565 */
+    size_t lcd_pixels_cap;         /* capacity of lcd_pixels in pixels */
+    int lcd_width;                 /* logical LCD size the MIDlet sees */
     int lcd_height;
+    int frame_width;               /* frame file size = logical size * hd_scale */
+    int frame_height;
+    int hd_scale;                  /* supersampling factor handed to the host */
     bool frame_dirty;
     bool lcd_frame_valid;          /* v0.1.11: a real frame has arrived for this game */
 
@@ -160,6 +163,7 @@ static const Settings *app_cur_settings(const App *app);
 static void app_end_active_profile(App *app);
 static void profile_save(App *app);
 static void app_tick_maintenance(App *app);
+static bool app_ensure_frame_buffer(App *app, int width, int height);
 
 static App *g_app = NULL;
 
@@ -1111,6 +1115,13 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     paths.lcd_width = settings_screen_width(app_cur_settings(app)->screen_size);
     paths.lcd_height = settings_screen_height(app_cur_settings(app)->screen_size);
     paths.game_speed = settings_speed_factor(app_cur_settings(app)->speed);
+    paths.hd_scale = settings_hd_factor(app_cur_settings(app)->hd);
+    /* The MIDlet may resize its LCD, so keep room for the largest frame the
+     * host is allowed to write. */
+    if (!app_ensure_frame_buffer(app, HOST_LCD_MAX_WIDTH, HOST_LCD_MAX_HEIGHT)) {
+        snprintf(error, error_size, "%s", tr(app->english, "帧缓冲区分配失败", "Could not allocate the frame buffer"));
+        return false;
+    }
 
     /* v1.5.8: Gizlet OS has no system fonts and the JRE had no matching font
      * directory, so AWT's SunFontManager died with "Probable fatal error: No
@@ -1145,9 +1156,12 @@ static bool host_launch(App *app, const char *jar_path, char *error, size_t erro
     app->host_started = true;
     app->host_start_ms = SDL_GetTicks64();
     app->sent_speed = paths.game_speed;
-    memset(app->lcd_pixels, 0, sizeof(app->lcd_pixels));
+    app->hd_scale = paths.hd_scale;
     app->lcd_width = paths.lcd_width;
     app->lcd_height = paths.lcd_height;
+    app->frame_width = paths.lcd_width * paths.hd_scale;
+    app->frame_height = paths.lcd_height * paths.hd_scale;
+    memset(app->lcd_pixels, 0, (size_t)app->frame_width * (size_t)app->frame_height * sizeof(uint16_t));
     app->frame_dirty = true;
     app->lcd_frame_valid = false;
     return true;
@@ -1172,6 +1186,8 @@ static void app_finish_game_exit(App *app, const char *toast, Uint32 toast_ms)
     memset(app->source_key, 0, sizeof(app->source_key));
     app->lcd_width = settings_screen_width(app->settings.screen_size);
     app->lcd_height = settings_screen_height(app->settings.screen_size);
+    app->frame_width = app->lcd_width;
+    app->frame_height = app->lcd_height;
     app->frame_dirty = false;
     app->lcd_frame_valid = false;
     app->dirty = true;
@@ -1191,32 +1207,61 @@ static bool host_session_files_ready(void)
     return file_exists(path);
 }
 
-/* Keeps the streaming texture in step with the emulated LCD (the screen size
- * is a setting, so it is not always 240x320).  Call it when a frame arrives. */
+/* Makes sure lcd_pixels can hold a width*height RGB565 frame. */
+static bool app_ensure_frame_buffer(App *app, int width, int height)
+{
+    if (width <= 0 || height <= 0) return false;
+    size_t need = (size_t)width * (size_t)height;
+    if (app->lcd_pixels && app->lcd_pixels_cap >= need) return true;
+    uint16_t *fresh = (uint16_t *)calloc(need, sizeof(uint16_t));
+    if (!fresh) return false;
+    free(app->lcd_pixels);
+    app->lcd_pixels = fresh;
+    app->lcd_pixels_cap = need;
+    return true;
+}
+
+/* Keeps the streaming texture in step with the frame the host writes (the
+ * screen size is a setting and the frame is supersampled, so it is neither
+ * always 240x320 nor always the logical LCD size).  Call it when a frame
+ * arrives. */
 static void app_update_lcd_texture(App *app)
 {
-    if (!app->lcd_texture) { app->frame_dirty = false; return; }
+    if (!app->lcd_texture || !app->lcd_pixels) { app->frame_dirty = false; return; }
     int tw = 0, th = 0;
     SDL_QueryTexture(app->lcd_texture, NULL, NULL, &tw, &th);
-    if (tw != app->lcd_width || th != app->lcd_height) {
+    if (tw != app->frame_width || th != app->frame_height) {
         SDL_Texture *fresh = SDL_CreateTexture(app->renderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING,
-                                               app->lcd_width, app->lcd_height);
+                                               app->frame_width, app->frame_height);
         if (fresh) {
             SDL_DestroyTexture(app->lcd_texture);
             app->lcd_texture = fresh;
         }
     }
-    SDL_UpdateTexture(app->lcd_texture, NULL, app->lcd_pixels, app->lcd_width * 2);
+    /* A supersampled frame is scaled down to the handheld screen, so it needs
+     * filtering; a 1x frame keeps the hard pixel look. */
+    SDL_SetTextureScaleMode(app->lcd_texture, app->hd_scale > 1 ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+    SDL_UpdateTexture(app->lcd_texture, NULL, app->lcd_pixels, app->frame_width * 2);
     app->frame_dirty = false;
 }
 
 static void app_take_frame(App *app)
 {
-    if (!app->host_started) return;
-    int w = app->lcd_width, h = app->lcd_height;
-    if (host_take_frame(app->lcd_pixels, &w, &h)) {
-        app->lcd_width = w > 0 ? w : HOST_LCD_WIDTH;
-        app->lcd_height = h > 0 ? h : HOST_LCD_HEIGHT;
+    if (!app->host_started || !app->lcd_pixels) return;
+    int w = app->frame_width, h = app->frame_height;
+    if (host_take_frame(app->lcd_pixels, app->lcd_pixels_cap, &w, &h)) {
+        app->frame_width = w > 0 ? w : HOST_LCD_WIDTH;
+        app->frame_height = h > 0 ? h : HOST_LCD_HEIGHT;
+        /* The host writes the LCD times the supersampling factor; layout works
+         * in the MIDlet's own coordinates. */
+        int scale = app->hd_scale > 0 ? app->hd_scale : 1;
+        if (app->frame_width % scale == 0 && app->frame_height % scale == 0) {
+            app->lcd_width = app->frame_width / scale;
+            app->lcd_height = app->frame_height / scale;
+        } else {
+            app->lcd_width = app->frame_width;
+            app->lcd_height = app->frame_height;
+        }
         app->frame_dirty = true;
         app->lcd_frame_valid = true;
         app->dirty = true;
@@ -1419,6 +1464,7 @@ static void profile_copy_global(App *app, GameProfile *p)
     p->orientation = app->settings.orientation;
     p->frame_rate = app->settings.frame_rate;
     p->speed = app->settings.speed;
+    p->hd = app->settings.hd;
     memcpy(p->mapping, app->settings.mapping, sizeof(p->mapping));
 }
 
@@ -1435,6 +1481,7 @@ static void profile_save(App *app)
                 p->position, p->mode, p->orientation, p->frame_rate);
         for (int m = 0; m < MAP_SOURCE_COUNT; ++m) fprintf(f, "\t%d", p->mapping[m]);
         fprintf(f, "\t%d", settings_valid_speed(p->speed) ? p->speed : GAME_SPEED_1X);
+        fprintf(f, "\t%d", settings_valid_hd(p->hd) ? p->hd : HD_RENDER_2X);
         fputc('\n', f);
     }
     fclose(f);
@@ -1488,6 +1535,12 @@ static void profile_load(App *app)
             n = atoi(field[7 + MAP_SOURCE_COUNT]);
             p->speed = settings_valid_speed(n) ? n : GAME_SPEED_1X;
         }
+        /* ... and no HD column: the default. */
+        p->hd = HD_RENDER_2X;
+        if (nf > 8 + MAP_SOURCE_COUNT) {
+            n = atoi(field[8 + MAP_SOURCE_COUNT]);
+            p->hd = settings_valid_hd(n) ? n : HD_RENDER_2X;
+        }
         if (idx + 1 > app->profile_count) app->profile_count = idx + 1;
     }
     fclose(f);
@@ -1506,6 +1559,7 @@ static void app_store_game_profile_fields(App *app, int idx)
     p->orientation = app->game_settings.orientation;
     p->frame_rate = app->game_settings.frame_rate;
     p->speed = app->game_settings.speed;
+    p->hd = app->game_settings.hd;
     memcpy(p->mapping, app->game_settings.mapping, sizeof(p->mapping));
 }
 
@@ -1533,6 +1587,7 @@ static void app_begin_profile_edit(App *app)
     app->game_settings.orientation = p->orientation;
     app->game_settings.frame_rate = p->frame_rate;
     app->game_settings.speed = p->speed;
+    app->game_settings.hd = p->hd;
     memcpy(app->game_settings.mapping, p->mapping, sizeof(app->game_settings.mapping));
     app->logic.settings = &app->game_settings;
     app->logic.game_config_enabled = p->enabled;
@@ -2504,7 +2559,9 @@ static void capture_game_pump(App *app, int frames, unsigned char *raw_copy)
     for (int i = 0; i < frames; ++i) {
         host_pump_audio();
         app_take_frame(app);
-        if (raw_copy) memcpy(raw_copy, app->lcd_pixels, sizeof(app->lcd_pixels));
+        if (raw_copy && app->lcd_pixels) {
+            memcpy(raw_copy, app->lcd_pixels, (size_t)app->frame_width * (size_t)app->frame_height * 2);
+        }
         if (app->frame_dirty) app_update_lcd_texture(app);
         easy_sleep_ms(16);
     }
@@ -2830,6 +2887,13 @@ int main(int argc, char *argv[])
     }
     app.lcd_width = settings_screen_width(app.settings.screen_size);
     app.lcd_height = settings_screen_height(app.settings.screen_size);
+    app.frame_width = app.lcd_width;
+    app.frame_height = app.lcd_height;
+    app.hd_scale = 1;
+    if (!app_ensure_frame_buffer(&app, HOST_LCD_MAX_WIDTH, HOST_LCD_MAX_HEIGHT)) {
+        fprintf(stderr, "EasyJ2me: cannot allocate the frame buffer.\n");
+        return 1;
+    }
     app_check_runtime(&app);
     app.frame_cap = settings_frame_cap(app.settings.frame_rate);
     app_load_favorites(&app);
@@ -2888,12 +2952,12 @@ int main(int argc, char *argv[])
         return 1;
     }
     app.lcd_texture = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING,
-                                        app.lcd_width, app.lcd_height);
+                                        app.frame_width, app.frame_height);
     if (!app.lcd_texture) {
         fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
         return 1;
     }
-    SDL_UpdateTexture(app.lcd_texture, NULL, app.lcd_pixels, app.lcd_width * 2);
+    SDL_UpdateTexture(app.lcd_texture, NULL, app.lcd_pixels, app.frame_width * 2);
     app.ui.renderer = app.renderer;
     app.ui.english = app.english;
     if (!ui_load_font(&app.ui, app.app_dir)) {
@@ -2949,7 +3013,7 @@ int main(int argc, char *argv[])
             for (int t = 0; t < 6; ++t) {
                 char fpath[MAX_PATH_LEN];
                 snprintf(fpath, sizeof(fpath), "%s/gametime_%d.raw", app.capture_dir, t);
-                size_t bytes = (size_t)app.lcd_width * (size_t)app.lcd_height * 2;
+                size_t bytes = (size_t)app.frame_width * (size_t)app.frame_height * 2;
                 FILE *rf = fopen(fpath, "wb");
                 if (rf) { fwrite(app.lcd_pixels, 1, bytes, rf); fclose(rf); }
                 capture_game_pump(&app, 30, NULL);

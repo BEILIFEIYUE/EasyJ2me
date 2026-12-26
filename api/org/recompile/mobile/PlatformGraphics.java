@@ -33,6 +33,10 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 {
 	protected BufferedImage canvas;
 	protected Graphics2D gc;
+	protected int scale = 1;
+	protected int logicalWidth;
+	protected int logicalHeight;
+	private java.awt.FontMetrics fontMetrics;
 
 	protected Color awtColor;
 
@@ -70,14 +74,23 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	public PlatformGraphics(PlatformImage image)
 	{
 		canvas = image.getCanvas();
+		scale = PlatformImage.scale();
+		if (scale < 1) scale = 1;
+		logicalWidth = image.getWidth();
+		logicalHeight = image.getHeight();
 		gc = canvas.createGraphics();
-		// v0.1.11: do not antialias J2ME text or use fractional metrics.  The
-		// phone screen is a low-resolution raster: anti-aliased glyph edges turn
-		// grey and blur when the game screen is scaled up (e.g. 320x240 ->
-		// 640x480).  With these off a glyph pixel stays a hard pixel, so the
-		// upscale is the crisp "one pixel becomes four pixels" look.
-		gc.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
-		                    java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+		/* v0.4.0: draw in logical J2ME coordinates on a canvas that is
+		 * supersampled by "scale".  The transform makes Java2D rasterise
+		 * system-font text and shapes at the higher resolution; with anti-
+		 * aliasing enabled for HD the glyphs stay sharp after downscaling. */
+		gc.scale(scale, scale);
+		if (scale > 1) {
+			gc.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+			                    java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		} else {
+			gc.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+			                    java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+		}
 		gc.setRenderingHint(java.awt.RenderingHints.KEY_FRACTIONALMETRICS,
 		                    java.awt.RenderingHints.VALUE_FRACTIONALMETRICS_OFF);
 		gc.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
@@ -88,18 +101,216 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 
 		clipX = 0;
 		clipY = 0;
-		clipWidth = canvas.getWidth();
-		clipHeight = canvas.getHeight();
+		clipWidth = logicalWidth;
+		clipHeight = logicalHeight;
 
 		setColor(0,0,0);
 		gc.setBackground(new Color(0, 0, 0, 0));
 		gc.setFont(font.platformFont.awtFont);
+		fontMetrics = gc.getFontMetrics();
+	}
+
+	private java.awt.FontMetrics metrics()
+	{
+		if (fontMetrics == null) fontMetrics = gc.getFontMetrics();
+		return fontMetrics;
+	}
+
+	/** Draws a physical (supersampled) image 1:1 in logical coordinates. */
+	public void drawPhysical(BufferedImage physical, int x, int y)
+	{
+		if (physical == null) return;
+		int w = physical.getWidth(), h = physical.getHeight();
+		if (fastBlit(physical, 0, 0, w / scale, h / scale, x, y)) return;
+		gc.drawImage(physical, x, y, w / scale, h / scale, null);
+	}
+
+	/* v0.4.1: direct int[] blit for the image draw paths.  Java2D's general
+	 * drawImage pipeline was several times slower than a tight row copy on
+	 * the R36S CPU, which made sprite-heavy J2ME games drop below 15 fps at
+	 * 2x supersampling.  fastBlit copies opaque rows with System.arraycopy
+	 * and only runs SrcOver arithmetic on rows with real transparency. */
+	private static int[] intPixels(BufferedImage img)
+	{
+		try
+		{
+			if (img == null || img.getType() != BufferedImage.TYPE_INT_ARGB) return null;
+			java.awt.image.Raster r = img.getRaster();
+			if (r.getSampleModelTranslateX() != 0 || r.getSampleModelTranslateY() != 0) return null;
+			if (r.getSampleModel().getNumBands() != 4) return null;
+			java.awt.image.DataBuffer db = r.getDataBuffer();
+			if (!(db instanceof java.awt.image.DataBufferInt)) return null;
+			return ((java.awt.image.DataBufferInt)db).getData();
+		}
+		catch (Throwable t) { return null; }
+	}
+
+	private static int scanWidth(BufferedImage img)
+	{
+		return img.getRaster().getSampleModel().getWidth();
+	}
+
+	/** Blits a logical source rectangle (sx,sy,sw,sh) to logical (dx,dy). */
+	private boolean fastBlit(BufferedImage src, int sx, int sy, int sw, int sh, int dx, int dy)
+	{
+		if (src == null || src == canvas) return false;
+		if (translateX != 0 || translateY != 0) return false;
+		int[] s = intPixels(src);
+		int[] d = intPixels(canvas);
+		if (s == null || d == null) return false;
+		int x0 = dx > clipX ? dx : clipX;
+		int y0 = dy > clipY ? dy : clipY;
+		int x1 = dx + sw; if (x1 > clipX + clipWidth) x1 = clipX + clipWidth;
+		int y1 = dy + sh; if (y1 > clipY + clipHeight) y1 = clipY + clipHeight;
+		if (x1 > logicalWidth) x1 = logicalWidth;
+		if (y1 > logicalHeight) y1 = logicalHeight;
+		if (x0 < 0) x0 = 0;
+		if (y0 < 0) y0 = 0;
+		if (x1 <= x0 || y1 <= y0) return true;
+		int S = scale;
+		int sscan = scanWidth(src);
+		int dscan = scanWidth(canvas);
+		int psx = (sx + (x0 - dx)) * S;
+		int psy = (sy + (y0 - dy)) * S;
+		int pdx = x0 * S;
+		int pdy = y0 * S;
+		int rowPixels = (x1 - x0) * S;
+		int rows = (y1 - y0) * S;
+		int srcMax = src.getWidth() * src.getHeight();
+		for (int y = 0; y < rows; ++y)
+		{
+			int si = (psy + y) * sscan + psx;
+			int di = (pdy + y) * dscan + pdx;
+			if (si < 0 || di < 0 || si + rowPixels > srcMax || di + rowPixels > d.length) return false;
+			boolean opaque = true;
+			for (int x = 0; x < rowPixels; ++x)
+			{
+				if ((s[si + x] >>> 24) != 0xFF) { opaque = false; break; }
+			}
+			if (opaque)
+			{
+				System.arraycopy(s, si, d, di, rowPixels);
+			}
+			else
+			{
+				for (int x = 0; x < rowPixels; ++x)
+				{
+					int sv = s[si + x];
+					int a = sv >>> 24;
+					if (a == 0) continue;
+					if (a == 255) { d[di + x] = sv; continue; }
+					int dv = d[di + x];
+					int da = dv >>> 24;
+					int inv = 255 - a;
+					int dk = da * inv / 255;
+					int outA = a + dk;
+					if (outA <= 0) { d[di + x] = 0; continue; }
+					int r = (((sv >> 16) & 0xFF) * a + ((dv >> 16) & 0xFF) * dk) / outA;
+					int g = (((sv >> 8) & 0xFF) * a + ((dv >> 8) & 0xFF) * dk) / outA;
+					int b = ((sv & 0xFF) * a + (dv & 0xFF) * dk) / outA;
+					d[di + x] = (outA << 24) | (r << 16) | (g << 8) | b;
+				}
+			}
+		}
+		return true;
+	}
+
+	/** Direct blit for drawRegion with a Sprite transform.  The old path
+	 * allocated a transformed BufferedImage on every call, which was the
+	 * dominant cost in RPGs that flip/rotate tiles and sprites each frame. */
+	private boolean fastBlitTransform(BufferedImage src, int sx, int sy, int sw, int sh, int transform, int dx, int dy)
+	{
+		if (src == null || src == canvas) return false;
+		if (translateX != 0 || translateY != 0) return false;
+		int[] s = intPixels(src);
+		int[] d = intPixels(canvas);
+		if (s == null || d == null) return false;
+		int S = scale;
+		int psw = sw * S, psh = sh * S;
+		boolean swap = transform == Sprite.TRANS_ROT90 || transform == Sprite.TRANS_ROT270
+				|| transform == Sprite.TRANS_MIRROR_ROT90 || transform == Sprite.TRANS_MIRROR_ROT270;
+		int outLw = swap ? sh : sw;
+		int outLh = swap ? sw : sh;
+		int a, b, c, dd, e, f;
+		switch (transform)
+		{
+			case Sprite.TRANS_MIRROR:
+				a = -1; b = 0; c = psw - 1; dd = 0; e = 1; f = 0; break;
+			case Sprite.TRANS_ROT180:
+				a = -1; b = 0; c = psw - 1; dd = 0; e = -1; f = psh - 1; break;
+			case Sprite.TRANS_MIRROR_ROT180:
+				a = 1; b = 0; c = 0; dd = 0; e = -1; f = psh - 1; break;
+			case Sprite.TRANS_ROT90:
+				a = 0; b = 1; c = 0; dd = -1; e = 0; f = psh - 1; break;
+			case Sprite.TRANS_ROT270:
+				a = 0; b = -1; c = psw - 1; dd = 1; e = 0; f = 0; break;
+			case Sprite.TRANS_MIRROR_ROT90:
+				a = 0; b = -1; c = psw - 1; dd = -1; e = 0; f = psh - 1; break;
+			case Sprite.TRANS_MIRROR_ROT270:
+				a = 0; b = 1; c = 0; dd = 1; e = 0; f = 0; break;
+			default:
+				return false;
+		}
+		int x0 = dx > clipX ? dx : clipX;
+		int y0 = dy > clipY ? dy : clipY;
+		int x1 = dx + outLw; if (x1 > clipX + clipWidth) x1 = clipX + clipWidth;
+		int y1 = dy + outLh; if (y1 > clipY + clipHeight) y1 = clipY + clipHeight;
+		if (x1 > logicalWidth) x1 = logicalWidth;
+		if (y1 > logicalHeight) y1 = logicalHeight;
+		if (x0 < 0) x0 = 0;
+		if (y0 < 0) y0 = 0;
+		if (x1 <= x0 || y1 <= y0) return true;
+		int psx0 = sx * S, psy0 = sy * S;
+		int sscan = scanWidth(src);
+		int dscan = scanWidth(canvas);
+		int srcMax = src.getWidth() * src.getHeight();
+		int swidth = src.getWidth(), sheight = src.getHeight();
+		int oy0 = (y0 - dy) * S, oy1 = (y1 - dy) * S;
+		int ox0 = (x0 - dx) * S, ox1 = (x1 - dx) * S;
+		int dpy0 = y0 * S, dpx0 = x0 * S;
+		for (int oy = oy0; oy < oy1; ++oy)
+		{
+			int sxp = a * ox0 + b * oy + c;
+			int syp = dd * ox0 + e * oy + f;
+			int di = (dpy0 + (oy - oy0)) * dscan + dpx0;
+			for (int ox = ox0; ox < ox1; ++ox)
+			{
+				int gsx = psx0 + sxp, gsy = psy0 + syp;
+				if (gsx < 0 || gsy < 0 || gsx >= swidth || gsy >= sheight) return false;
+				int si = gsy * sscan + gsx;
+				if (si < 0 || si >= srcMax) return false;
+				int sv = s[si];
+				int alpha = sv >>> 24;
+				if (alpha == 255)
+				{
+					d[di] = sv;
+				}
+				else if (alpha != 0)
+				{
+					int dv = d[di];
+					int da = dv >>> 24;
+					int inv = 255 - alpha;
+					int dk = da * inv / 255;
+					int outA = alpha + dk;
+					if (outA > 0)
+					{
+						int rr = (((sv >> 16) & 0xFF) * alpha + ((dv >> 16) & 0xFF) * dk) / outA;
+						int gg = (((sv >> 8) & 0xFF) * alpha + ((dv >> 8) & 0xFF) * dk) / outA;
+						int bb = ((sv & 0xFF) * alpha + (dv & 0xFF) * dk) / outA;
+						d[di] = (outA << 24) | (rr << 16) | (gg << 8) | bb;
+					}
+				}
+				sxp += a; syp += dd;
+				di++;
+			}
+		}
+		return true;
 	}
 
 	public void reset() //Internal use method, resets the Graphics object to its inital values
 	{
 		translate(-1 * translateX, -1 * translateY);
-		setClip(0, 0, canvas.getWidth(), canvas.getHeight());
+		setClip(0, 0, logicalWidth, logicalHeight);
 		setColor(0,0,0);
 		setFont(Font.getDefaultFont());
 		setStrokeStyle(SOLID);
@@ -125,9 +336,9 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 		x = AnchorX(x, subw, anchor);
 		y = AnchorY(y, subh, anchor);
 
-		BufferedImage sub = canvas.getSubimage(subx, suby, subw, subh);
+		BufferedImage sub = canvas.getSubimage(subx * scale, suby * scale, subw * scale, subh * scale);
 
-		gc.drawImage(sub, x, y, null);
+		drawPhysical(sub, x, y);
 	}
 
 	public void drawArc(int x, int y, int width, int height, int startAngle, int arcAngle)
@@ -163,7 +374,7 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 			x = AnchorX(x, imgWidth, anchor);
 			y = AnchorY(y, imgHeight, anchor);
 
-			gc.drawImage(image.platformImage.getCanvas(), x, y, null);
+			drawPhysical(image.platformImage.getCanvas(), x, y);
 		}
 		catch (Exception e)
 		{
@@ -175,7 +386,7 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	{
 		try
 		{
-			gc.drawImage(image.platformImage.getCanvas(), x, y, null);
+			drawPhysical(image.platformImage.getCanvas(), x, y);
 		}
 		catch (Exception e)
 		{
@@ -185,7 +396,7 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 
 	public void drawImage2(Image image, int x, int y) // Internal use method called by PlatformImage
 	{
-		gc.drawImage(image.platformImage.getCanvas(), x, y, null);
+		drawPhysical(image.platformImage.getCanvas(), x, y);
 	}
 	public void drawImage2(BufferedImage image, int x, int y) // Internal use method called by PlatformImage
 	{
@@ -241,12 +452,13 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 			// it avoids Java2D's per-pixel blit loop for the full-screen copy
 			// every repaint does.  Semi-transparent sources still go through
 			// drawImage so blending stays correct.
+			int px = x * scale, py = y * scale, pw = width * scale, ph = height * scale;
 			if (translateX == 0 && translateY == 0
 					&& clipX <= 0 && clipY <= 0
-					&& clipWidth >= canvas.getWidth() && clipHeight >= canvas.getHeight()
+					&& clipWidth >= logicalWidth && clipHeight >= logicalHeight
 					&& x >= 0 && y >= 0 && width > 0 && height > 0
-					&& x + width <= src.getWidth() && y + height <= src.getHeight()
-					&& x + width <= canvas.getWidth() && y + height <= canvas.getHeight()
+					&& px + pw <= src.getWidth() && py + ph <= src.getHeight()
+					&& x + width <= logicalWidth && y + height <= logicalHeight
 					&& src.getType() == BufferedImage.TYPE_INT_ARGB
 					&& canvas.getType() == BufferedImage.TYPE_INT_ARGB)
 			{
@@ -258,28 +470,22 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 					int[] d = ((java.awt.image.DataBufferInt) ddb).getData();
 					int sscan = src.getRaster().getSampleModel().getWidth();
 					int dscan = canvas.getRaster().getSampleModel().getWidth();
-					if (sscan >= src.getWidth() && dscan >= canvas.getWidth())
+					if (sscan >= src.getWidth() && dscan >= canvas.getWidth() && src.getRaster().getSampleModelTranslateX() == 0
+							&& src.getRaster().getSampleModelTranslateY() == 0)
 					{
-						boolean opaque = true;
-						for (int row = 0; row < height && opaque; row++)
-						{
-							int p = (y + row) * sscan + x;
-							for (int col = 0; col < width; col++)
-							{
-								if ((s[p + col] >>> 24) != 0xFF) { opaque = false; break; }
-							}
-						}
-						if (opaque)
-						{
-							for (int row = 0; row < height; row++)
-								System.arraycopy(s, (y + row) * sscan + x, d, (y + row) * dscan + x, width);
-							return;
-						}
+						/* v0.4.1: the LCD only shows RGB, so copying the Canvas
+						 * double buffer straight into the LCD buffer is safe and
+						 * avoids a per-pixel alpha pre-scan on every repaint. */
+						for (int row = 0; row < ph; row++)
+							System.arraycopy(s, (py + row) * sscan + px, d, (py + row) * dscan + px, pw);
+						return;
 					}
 				}
 			}
-			BufferedImage sub = src.getSubimage(x, y, width, height);
-			gc.drawImage(sub, x, y, null);
+			/* Source rectangle is physical; destination rectangle stays in
+			 * logical user coordinates (scaled by the Graphics2D transform). */
+			gc.drawImage(src, x, y, x + width, y + height,
+					px, py, px + pw, py + ph, null);
 		}
 		catch (Exception e)
 		{
@@ -293,17 +499,27 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 		{
 			if(transform == 0)
 			{
-				BufferedImage sub = image.platformImage.getCanvas().getSubimage(subx, suby, subw, subh);
 				x = AnchorX(x, subw, anchor);
 				y = AnchorY(y, subh, anchor);
-				gc.drawImage(sub, x, y, null);
+				if (!fastBlit(image.platformImage.getCanvas(), subx, suby, subw, subh, x, y))
+				{
+					BufferedImage sub = image.platformImage.getCanvas().getSubimage(subx * scale, suby * scale, subw * scale, subh * scale);
+					gc.drawImage(sub, x, y, subw, subh, null);
+				}
 			}
 			else
 			{
-				PlatformImage sub = new PlatformImage(image, subx, suby, subw, subh, transform);
-				x = AnchorX(x, sub.width, anchor);
-				y = AnchorY(y, sub.height, anchor);
-				gc.drawImage(sub.getCanvas(), x, y, null);
+				boolean swap = transform == Sprite.TRANS_ROT90 || transform == Sprite.TRANS_ROT270
+						|| transform == Sprite.TRANS_MIRROR_ROT90 || transform == Sprite.TRANS_MIRROR_ROT270;
+				int outW = swap ? subh : subw;
+				int outH = swap ? subw : subh;
+				x = AnchorX(x, outW, anchor);
+				y = AnchorY(y, outH, anchor);
+				if (!fastBlitTransform(image.platformImage.getCanvas(), subx, suby, subw, subh, transform, x, y))
+				{
+					PlatformImage sub = new PlatformImage(image, subx, suby, subw, subh, transform);
+					drawPhysical(sub.getCanvas(), x, y);
+				}
 			}
 		}
 		catch (Exception e)
@@ -350,9 +566,10 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	{
 		if(str!=null)
 		{
-			x = AnchorX(x, gc.getFontMetrics().stringWidth(str), anchor);
-			y = y + gc.getFontMetrics().getAscent() - 1;
-			y = AnchorY(y, gc.getFontMetrics().getHeight(), anchor);
+			java.awt.FontMetrics fm = metrics();
+			x = AnchorX(x, fm.stringWidth(str), anchor);
+			y = y + fm.getAscent() - 1;
+			y = AnchorY(y, fm.getHeight(), anchor);
 			gc.drawString(str, x, y);
 		}
 	}
@@ -405,6 +622,7 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	{
 		super.setFont(font);
 		gc.setFont(font.platformFont.awtFont);
+		fontMetrics = gc.getFontMetrics();
 	}
 	//public void setGrayScale(int value)
 	//public void setStrokeStyle(int style)
@@ -486,9 +704,9 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 	{
 		//System.out.println("Nokia drawImage");
 		BufferedImage image = manipulateImage(img.platformImage.getCanvas(), manipulation);
-		x = AnchorX(x, image.getWidth(), anchor);
-		y = AnchorY(y, image.getHeight(), anchor);
-		drawImage2(image, x, y);
+		x = AnchorX(x, image.getWidth() / scale, anchor);
+		y = AnchorY(y, image.getHeight() / scale, anchor);
+		drawPhysical(image, x, y);
 		//drawImage2Test(image, x, y);
 	}
 
@@ -633,10 +851,31 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 		System.out.println("getPixels A");
 	}
 
+	private int samplePixel(int lx, int ly)
+	{
+		int px = lx * scale + (scale >> 1);
+		int py = ly * scale + (scale >> 1);
+		if (px < 0) px = 0; else if (px >= canvas.getWidth()) px = canvas.getWidth() - 1;
+		if (py < 0) py = 0; else if (py >= canvas.getHeight()) py = canvas.getHeight() - 1;
+		return canvas.getRGB(px, py);
+	}
+
 	public void getPixels(int[] pixels, int offset, int scanlength, int x, int y, int width, int height, int format)
 	{
 		//System.out.println("getPixels B");
-		canvas.getRGB(x, y, width, height, pixels, offset, scanlength);
+		if (scale == 1)
+		{
+			canvas.getRGB(x, y, width, height, pixels, offset, scanlength);
+			return;
+		}
+		for(int row=0; row<height; row++)
+		{
+			int dst = offset + row * scanlength;
+			for (int col=0; col<width; col++)
+			{
+				pixels[dst + col] = samplePixel(col + x, row + y);
+			}
+		}
 	}
 
 	public void getPixels(short[] pixels, int offset, int scanlength, int x, int y, int width, int height, int format)
@@ -647,7 +886,7 @@ public class PlatformGraphics extends javax.microedition.lcdui.Graphics implemen
 		{
 			for (int col=0; col<width; col++)
 			{
-				pixels[i] = colorToShortPixel(canvas.getRGB(col+x, row+y), format);
+				pixels[i] = colorToShortPixel(samplePixel(col+x, row+y), format);
 				i++;
 			}
 		}

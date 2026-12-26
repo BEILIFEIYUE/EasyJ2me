@@ -14,9 +14,10 @@
  * one status line on its stdout and then talks to this process through files
  * under <media_dir>:
  *
- *   frame.raw    240x320 little-endian RGB565 canvas (written ~60 Hz)
+ *   frame.raw    little-endian RGB565 canvas (written ~60 Hz); its size is
+ *                the MIDlet's LCD times the HD supersampling factor
  *   frame.seq    one byte, incremented after a complete frame
- *   frame.size   "W H" of the MIDlet's real LCD (may be smaller)
+ *   frame.size   "W H" of the frame just written
  *   input.bin    commands appended by this process:
  *                  "K + <keycode>\n" press, "K - <keycode>\n" release
  *                  "S <1..4>\n"      virtual game clock speed
@@ -36,8 +37,9 @@
 #define HOST_LINE_MAX 2048
 #define HOST_LCD_WIDTH 240
 #define HOST_LCD_HEIGHT 320
-#define HOST_LCD_MAX_WIDTH 800
-#define HOST_LCD_MAX_HEIGHT 800
+/* Largest frame edge the Java host may write (LCD size times HD factor). */
+#define HOST_LCD_MAX_WIDTH 2048
+#define HOST_LCD_MAX_HEIGHT 2048
 #define HOST_AUDIO_RATE 22050
 
 typedef struct HostPaths {
@@ -53,6 +55,7 @@ typedef struct HostPaths {
     int lcd_width;
     int lcd_height;
     int game_speed;           /* 1..4: virtual game clock factor handed to the host */
+    int hd_scale;             /* 1..4: supersampling factor of the game screen */
     char fontconfig[1024];   /* generated fontconfig file for the bundled AWT font (POSIX) */
     char fontdir[1024];      /* dir with the bundled TTF(s); passed as -Dsun.java2d.fontpath */
 } HostPaths;
@@ -84,7 +87,8 @@ bool host_send_speed(int factor);
 void host_pump_audio(void);
 /* Flushes appended commands to disk right after an input event. */
 void host_flush_input(void);
-bool host_take_frame(uint16_t *out, int *lcd_width, int *lcd_height);
+/* Copies the newest frame into out (capacity in pixels) and reports its size. */
+bool host_take_frame(uint16_t *out, size_t capacity_pixels, int *lcd_width, int *lcd_height);
 void host_lcd_size(int *lcd_width, int *lcd_height);
 int host_read_audio(unsigned char *out, int max_bytes);
 
