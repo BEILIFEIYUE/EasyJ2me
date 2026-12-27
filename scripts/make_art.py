@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Turn EasyJ2me capture BMPs into Store screenshots and listing art.
 
-Inputs are the 1024x768 captures produced by
-    easyj2me.exe --size 1024x768 --capture-dir <dir> --scenario <name>
+Inputs are the 1024x768 captures produced by the desktop preview, e.g.
+    scripts/dev.sh run -- --size 1024x768 --lang zh --root <jars> --capture-dir build/captures --scenario <name>
+(use build/preview/easy-j2me on Linux; set EASYJ2ME_JAVA to a JDK 21 java).
 Outputs:
     store/screenshot-N-<name>.png   1024x768 PNG screenshots
     store/icon.png                  512x512 Store icon
@@ -26,7 +27,7 @@ CAPTURES = CAPTURES.resolve()
 SHOTS = [
     ("library", "screenshot-1-library.png"),
     ("menu", "screenshot-2-menu.png"),
-    ("display", "screenshot-3-display.png"),
+    ("display_adv", "screenshot-3-display.png"),
     ("mapping", "screenshot-4-mapping.png"),
     ("game", "screenshot-5-game.png"),
     ("phone", "screenshot-6-phone.png"),
@@ -42,9 +43,12 @@ MINT = (83, 216, 179)
 
 def font(size: int, bold: bool = False):
     candidates = [
+        ROOT / "assets" / "fonts" / "GizletSans-Regular.ttf",
         Path(r"D:\R36S\EasyMrp\.tools\runtime1\share\fonts") / ("GizletSans-Bold.ttf" if bold else "GizletSans-Regular.ttf"),
+        Path("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf"),
         Path(r"C:\Windows\Fonts\msyhbd.ttc" if bold else r"C:\Windows\Fonts\msyh.ttc"),
         Path(r"C:\Windows\Fonts\arialbd.ttf" if bold else r"C:\Windows\Fonts\arial.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
     ]
     for path in candidates:
         if path.is_file():
@@ -124,20 +128,21 @@ def make_cover() -> Image.Image:
     d.text((margin + 120, 236), "掌机 J2ME 游戏库", font=font(40), fill=AMBER)
     d.text((margin, 340), "Your own J2ME games,", font=font(60, bold=True), fill=CREAM)
     d.text((margin, 412), "on the R36S handheld.", font=font(60, bold=True), fill=CREAM)
-    d.text((margin, 520), "FreeJ2ME core  ·  bundled Java 8", font=font(31), fill=(196, 212, 232))
-    d.text((margin, 564), "EasyMrp-style library and menus.", font=font(31), fill=(196, 212, 232))
+    d.text((margin, 512), "FreeJ2ME core  ·  shared OpenJDK 21", font=font(31), fill=(196, 212, 232))
+    d.text((margin, 552), "Speed 1x-4x  ·  HD render", font=font(31), fill=(196, 212, 232))
+    d.text((margin, 592), "Smooth filter  ·  key mapping", font=font(31), fill=(196, 212, 232))
 
     # Feature chips.
-    chips = ["Scaling", "Key mapping", "Demo"]
+    chips = ["1x-4x speed", "HD render", "Smooth filter"]
     cx = margin
-    cy = 736
+    cy = 756
     for label in chips:
-        f = font(32, bold=True)
+        f = font(26, bold=True)
         tb = d.textbbox((0, 0), label, font=f)
-        cw = tb[2] - tb[0] + 44
-        round_rect(d, (cx, cy, cx + cw, cy + 56), 28, fill=(26, 44, 70), outline=(73, 100, 137), width=2)
-        d.text((cx + 22 - tb[0], cy + 12 - tb[1]), label, font=f, fill=AMBER)
-        cx += cw + 18
+        cw = tb[2] - tb[0] + 36
+        round_rect(d, (cx, cy, cx + cw, cy + 48), 24, fill=(26, 44, 70), outline=(73, 100, 137), width=2)
+        d.text((cx + 18 - tb[0], cy + 10 - tb[1]), label, font=f, fill=AMBER)
+        cx += cw + 14
 
     # A strip of library thumbnails to echo the EasyMrp layout language.
     lib = load_capture("library")

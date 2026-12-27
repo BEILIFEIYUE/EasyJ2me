@@ -2881,6 +2881,10 @@ static void prepare_capture_scenario(App *app)
         capture_tap(&app->logic, PAD_SELECT);
         capture_tap(&app->logic, PAD_A);
         capture_tap(&app->logic, PAD_DPAD_DOWN);
+    } else if (strcmp(scenario, "display_adv") == 0) {
+        capture_tap(&app->logic, PAD_SELECT);
+        capture_tap(&app->logic, PAD_A);
+        for (int i = 0; i < 6; ++i) capture_tap(&app->logic, PAD_DPAD_DOWN);
     } else if (strcmp(scenario, "phone") == 0) {
         capture_tap(&app->logic, PAD_SELECT);
         capture_tap(&app->logic, PAD_DPAD_DOWN);
@@ -3308,7 +3312,7 @@ int main(int argc, char *argv[])
             printf("EasyJ2me %s\n", EASYJ2ME_VERSION);
             printf("Usage: easy-j2me [--size WxH] [--lcd WxH] [--root JAR_DIR] [--data-dir DIR] [--save-dir DIR]\n");
             printf("                  [--lang zh|en] [--font TTF] [--swap-ab|--no-swap-ab] [--version]\n");
-            printf("       easy-j2me --capture-dir DIR --scenario library|menu|display|phone|mapping|picker|directory|about|home|game [--keys F,LRUD0-9]\n");
+            printf("       easy-j2me --capture-dir DIR --scenario library|menu|display|display_adv|phone|mapping|picker|directory|about|home|game [--keys F,LRUD0-9]\n");
             return 0;
         }
     }

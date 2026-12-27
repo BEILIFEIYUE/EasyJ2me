@@ -41,6 +41,27 @@ full-bleed PNG; `scripts/make_art.py` reads it for the cover and preview sizes.
 | Demo MIDlet | `sample/BeanSaga.java` → `runtime/demo/BeanSaga.jar` | An original endless jumper written for this project; shipped as a legal, playable demo. |
 | Build scripts | `scripts/dev.py`, `scripts/make_frame_png.py`, `scripts/make_art.py`, `scripts/subset_font.py` | Test, build, capture and package. |
 
+## Game speed, HD rendering and picture filter
+
+Display settings adds three rows below the emulated screen size:
+
+- **游戏速度 / Game speed (1x–4x)** — speeds up the MIDlet's own clock. `VirtualClock` and
+  `VirtualTimer` replace `System.currentTimeMillis`/`nanoTime`, `Thread.sleep`, `Object.wait` and
+  `java.util.Timer` call sites inside the MIDlet's classes (rewritten in `MIDletLoader`), so game
+  logic, animation and timers run up to 4x faster. The factor is written as `SPEED <n>` in
+  `start.txt` and can also be changed while a game is running (`S <n>` appended to `input.bin`).
+- **高清渲染 / HD render (1x–4x, default 2x)** — the Java host renders the MIDlet's framebuffer at
+  `screen size × HD factor` (`PlatformImage.renderScale`; `PlatformGraphics` scales images and
+  draws text into the supersampled surface, using fast row copy for opaque blits and transforms for
+  `drawRegion`), and the native side uploads that larger frame and draws text with anti-aliasing.
+  Takes effect when a game starts; 4x is the slowest on the R36S.
+- **画面滤镜 / Picture filter (细腻 Smooth / 关 Off, default Smooth)** — an edge-aware upscaling
+  pass (`app_update_shader_texture` in `src/main.c`, up to four worker threads) renders the LCD
+  frame at the output size so the picture looks smoother and finer instead of hard pixel stairs.
+  It applies immediately when toggled.
+
+All three are saved in `settings.ini` and can be set per game in the game profile (Y → 游戏专属配置).
+
 ## Controls (Gizlet baseline: east = A, south = B)
 
 The library and every menu use fixed gamepad controls:
@@ -53,7 +74,8 @@ The library and every menu use fixed gamepad controls:
 - **Y**: game menu (favorites, sort order, delete JAR); in a game, the left softkey.
 - **SELECT**: program menu at any time — 显示设置, 按键映射, 机型与声音, 关于, 退出.
 - **START**: "返回主页？" — A exits the running game back to the library, B keeps playing.
-- **L1/R1/L2/R2, analog sticks**: mapped to the remaining keypad keys (see 按键映射).
+- **L1 / R1 / L2 / R2 / L3, analog sticks**: in a game the defaults send L1 = 1, R1 = 3, L2 = 7,
+  R2 = 9, L3 = 5, left stick = 2/4/6/8, right stick left/right = `*`/`#` (see 按键映射).
 
 The key-to-J2ME mapping follows FreeJ2ME's original input tables: digits are ASCII `0`–`9`, softkeys
 `Q`/`W`, `*`/`#` are `E`/`R`, OK is Enter (`FIRE`/5 depending on the phone layout) and the D-pad
@@ -102,16 +124,41 @@ sends real arrow keys.  Settings live in `settings.ini` under the profile's save
 ## Build and test on the workstation
 
 ```sh
-scripts/dev.sh test            # 155 pure-C checks + SquashFS round-trip test
+scripts/dev.sh test            # 178 pure-C checks + SquashFS round-trip test
 scripts/dev.sh jars            # rebuild easyj2me-host.jar and j2me-cli.jar
 scripts/dev.sh sample          # rebuild runtime/demo/BeanSaga.jar
-scripts/dev.sh build           # build/preview/easyj2me.exe (Windows preview)
+scripts/dev.sh build           # build/preview/easy-j2me (Linux) or build/preview/easyj2me.exe (Windows)
+scripts/dev.sh run -- --size 1024x768 --lang zh --root <jars>   # run the desktop preview
 scripts/dev.sh package         # dist/<id>-<version>-aarch64-unknown-linux-gnu-lite.gzl
 ```
 
 `scripts/dev.py` is the same entry point on hosts without a POSIX shell.  Optional environment
 variables: `ZIG`, `JAVA_HOME` (a JDK 8 for compiling the host), `SDL2_INCLUDE`, `SDL2_DLL`,
-`GIZLET_SDL2_LIB`, `MKSQUASHFS`.
+`GIZLET_SDL2_LIB`, `MKSQUASHFS`, `EASYJ2ME_JAVA` (JDK 21 `java` for the preview).
+
+Toolchain per development host:
+
+- **Windows**: zig at `ZIG`, SDL2 headers at `SDL2_INCLUDE`, `SDL2.dll` at `SDL2_DLL`; the preview
+  is `build/preview/easyj2me.exe`.  Host jars are compiled with a JDK 8 `javac`; run the preview
+  with `EASYJ2ME_JAVA` set to a JDK 21 `java`.
+- **Linux**: zig at `ZIG`, SDL2 development headers (default `/usr/include/SDL2`, or set
+  `SDL2_INCLUDE` to the directory holding `SDL2/SDL.h`), and the SDL2 runtime library from
+  `GIZLET_SDL2_LIB` or the system (`libSDL2-2.0.so.0`); OpenJDK 21 `java`/`javac` on `PATH` (or
+  `EASYJ2ME_JAVA`).  `scripts/dev.py preview` builds `build/preview/easy-j2me` and stages
+  `runtime/{easyj2me-host.jar,j2me-cli.jar}`, `assets/fonts/` and `icon.png` next to it, so the
+  binary can be run from there.  `package` cross-compiles with `zig cc -target
+  aarch64-linux-gnu.2.36`.
+
+Store captures (1024×768, headless SDL): run `build/preview/easy-j2me` with
+`SDL_VIDEODRIVER=dummy`, `EASYJ2ME_JAVA=<jdk21 java>`, `--size 1024x768 --lang zh --root <jars>
+--data-dir <dir> --save-dir <dir> --capture-dir build/captures --scenario <name>`, from the
+`build/preview` directory; scenarios are `library`, `menu`, `display`, `display_adv`, `phone`,
+`mapping`, `picker`, `directory`, `about`, `home` and `game --keys "F,,"`.  Then run
+`python3 scripts/make_art.py` to rebuild `store/` from `build/captures/`.
+
+Project check (gizlet skill revision `662b750`, `skills/gizlet-dev/scripts/check-project.py`):
+0 errors and 1 warning, because no browser (wasm32) package is provided — the FreeJ2ME core needs
+a JVM, which the web player does not provide (see Porting notes item 6).
 
 ## When a game does not start
 
@@ -124,7 +171,8 @@ non-ASCII game file names do not depend on the JVM's filename charset.
 
 ## Verification status
 
-- **Unit tests:** 155 pure-C checks pass (`settings.c`, `layout.c`, `logic.c`).
+- **Unit tests:** 178 pure-C checks pass (`settings.c`, `layout.c`, `logic.c`, `host.c`), plus the
+  SquashFS round-trip test (`scripts/dev.sh test`).
 - **Desktop full-stack test:** the Windows preview launched the IME test MIDlet and real games
   through OpenJDK 21, including a run that resolved the runtime path only from
   `GIZLET_RUNTIMES_JSON`.
@@ -132,7 +180,9 @@ non-ASCII game file names do not depend on the JVM's filename charset.
   host jars, the fonts and licences.  Since v0.3.0 it does not contain a JRE; Gizlet OS supplies
   the shared `runtime-java` package.
 - **Real handheld:** the first package is published as a development build; A/B feel, frame pacing,
-  sound and per-game compatibility on the physical R36S still need on-device play testing.
+  sound and per-game compatibility on the physical R36S still need on-device play testing.  The
+  game speed (1x-4x), HD rendering (1x-4x) and picture filter additions were tested on a physical
+  R36S before being committed.
 
 Current version at the time of this source update: v0.3.0 (shared runtime-java). See `AGENTS.md`
 for the detailed per-version changelog, including the v0.2.1 size reduction, v0.2.2 MIDI/WAV

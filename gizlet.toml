@@ -6,8 +6,8 @@ kind = "app"
 category = "game"
 subcategories = ["emulator"]
 platform = "native"
-description = "A J2ME (MIDP 2.0) game player for Gizlet OS handhelds. Put .jar games in /home/EasyJ2me, /media/tf1/EasyJ2me or /media/tf2/EasyJ2me; the library lists all of them and installs a game when you start it."
-descriptions = { zh-CN = "Gizlet OS 掌机上的 J2ME（MIDP 2.0）游戏播放器。将 .jar 游戏放入 /home/EasyJ2me、/media/tf1/EasyJ2me 或 /media/tf2/EasyJ2me，即可在游戏库中选择运行。" }
+description = "Turn your own .jar games into a sharper, smoother handheld arcade. EasyJ2me plays J2ME (MIDP 2.0) games on Gizlet OS with 1x-4x game speed, 1x-4x HD supersampling, a smooth picture filter and remappable gamepad keys. Put games in /home/EasyJ2me, /media/tf1/EasyJ2me or /media/tf2/EasyJ2me; the library lists and runs them all."
+descriptions = { zh-CN = "把 .jar 游戏变成更清晰、更顺手的掌机体验。EasyJ2me 在 Gizlet OS 上运行 J2ME（MIDP 2.0）游戏，支持 1x-4x 游戏速度、1x-4x 高清超采样、细腻画面滤镜和手柄按键重映射。把游戏放入 /home/EasyJ2me、/media/tf1/EasyJ2me 或 /media/tf2/EasyJ2me，游戏库会自动列出并运行。" }
 color = "#525AA0"
 license = "GPL-3.0-only"
 runtime = 1
@@ -19,6 +19,8 @@ screenshots = [
   "store/screenshot-3-display.png",
   "store/screenshot-4-mapping.png",
   "store/screenshot-5-game.png",
+  "store/screenshot-6-phone.png",
+  "store/screenshot-7-about.png",
 ]
 
 [about]
@@ -27,8 +29,8 @@ zh-CN = "store/about.zh-CN.md"
 
 [[controls]]
 button = "dpad"
-action = "Menus: move focus; game: D-pad direction keys"
-actions = { zh-CN = "菜单中移动焦点；游戏中发送方向键" }
+action = "Menus: move focus; game: D-pad arrows, left stick 2/4/6/8"
+actions = { zh-CN = "菜单中移动焦点；游戏中发送方向键；左摇杆默认发送 2/4/6/8" }
 
 [[controls]]
 button = "a"
@@ -52,13 +54,13 @@ actions = { zh-CN = "游戏库：全部页刷新列表，收藏页取消收藏�
 
 [[controls]]
 button = "l"
-action = "Library: L1/L2 previous page/tab; game: * / 1"
-actions = { zh-CN = "游戏库：L1 上一页，L2 上一标签页；游戏中默认 L1 发送 *，L2 发送 1" }
+action = "Library: L1/L2 previous page/tab; game: L1=1, L2=7, L3=5"
+actions = { zh-CN = "游戏库：L1 上一页，L2 上一标签页；游戏中默认 L1 发送 1，L2 发送 7，L3 发送 5" }
 
 [[controls]]
 button = "r"
-action = "Library: R1/R2 next page/tab; game: # / 3, stick 2/4/6/8"
-actions = { zh-CN = "游戏库：R1 下一页，R2 下一标签页；游戏中默认 R1 发送 #，R2 发送 3；左摇杆发送 2/4/6/8" }
+action = "Library: R1/R2 next page/tab; game: R1=3, R2=9; R-stick */#"
+actions = { zh-CN = "游戏库：R1 下一页，R2 下一标签页；游戏中默认 R1 发送 3，R2 发送 9；右摇杆左右发送 * 和 #" }
 
 [[controls]]
 button = "select"

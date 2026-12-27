@@ -3,7 +3,7 @@
 #   scripts/dev.sh test            run the pure-C unit tests and the SquashFS round-trip test
 #   scripts/dev.sh jars            build the FreeJ2ME host jar and the MIDP API jar
 #   scripts/dev.sh sample          build the original demo BeanSaga.jar
-#   scripts/dev.sh build           build the desktop preview executable
+#   scripts/dev.sh build           build the desktop preview executable (Windows or Linux host)
 #   scripts/dev.sh run [args...]   run the desktop preview (needs a display or SDL_VIDEODRIVER=dummy)
 #   scripts/dev.sh package [TARGET] build the Gizlet OS package into dist/
 set -eu

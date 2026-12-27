@@ -1767,14 +1767,14 @@ static void render_overlay_about(J2meUi *ui, const UiScene *scene)
         "Runs on Gizlet OS's shared OpenJDK 21 runtime; start .jar games from the library.",
         "Games live in /home/EasyJ2me, /media/tf1/EasyJ2me or /media/tf2/EasyJ2me; all are scanned, and starting one installs it to j2me-data.",
         "L2/R2 switch All / Favorites / History; L1/R1 page. SELECT opens the menu, START returns home, A/B confirm and go back.",
-        "Fonts follow the emulated screen resolution; pad buttons can be remapped."
+        "Display settings cover 1x-4x game speed, 1x-4x HD rendering and a smooth picture filter; pad buttons can be remapped."
     };
     const char *lines_zh[] = {
         "Gizlet OS 上的 J2ME（MIDP 2.0 / CLDC）游戏播放器，基于 FreeJ2ME 引擎（GPL-3.0）。",
         "使用 Gizlet OS 共享的 OpenJDK 21 运行时启动 .jar 游戏。",
         "游戏放在 /home/EasyJ2me、/media/tf1/EasyJ2me 或 /media/tf2/EasyJ2me，启动时全部扫描；运行时会安装到 j2me-data。",
         "L2/R2 切换全部、收藏、历史；L1/R1 翻页。SELECT 打开菜单，START 返回主页，A/B 确认与返回。",
-        "字体随模拟屏幕分辨率缩放，手柄按键可重新映射。"
+        "显示设置支持 1x-4x 游戏速度、1x-4x 高清渲染与细腻画面滤镜；手柄按键可重新映射。"
     };
     float ty = y + 104.0f;
     for (int i = 0; i < 5; ++i) {

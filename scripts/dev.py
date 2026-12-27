@@ -5,13 +5,13 @@ Commands:
   test        Compile and run the pure-C unit tests (settings, layout, logic).
   jars        Rebuild the embedded FreeJ2ME host jar and the J2ME API jar.
   sample      Rebuild the bundled original demo MIDlet (runtime/demo/BeanSaga.jar).
-  preview     Build the Windows desktop preview (build/preview/easyj2me.exe).
+  preview     Build the desktop preview (Windows: easyj2me.exe, Linux: easy-j2me).
   package     Build the Gizlet OS aarch64 .gzl into dist/.
-  run         Run the Windows preview (extra arguments are forwarded).
+  run         Run the desktop preview (extra arguments are forwarded).
 
 Environment overrides:
   ZIG              path to zig 0.13.x (C compiler for aarch64 and x86_64-windows-gnu)
-  JAVA_HOME / JAVAC JDK 8 (build-time only; FreeJ2ME class files target Java 8)
+  JAVA_HOME        JDK for `jars` (Java 8+; class files target Java 8; default: javac on PATH)
   VERSION          optional version override for packaging (default: gizlet.toml)
 """
 from __future__ import annotations
@@ -62,18 +62,32 @@ def find_zig() -> Path:
     return found
 
 
+def _javac_name() -> str:
+    return "javac.exe" if sys.platform == "win32" else "javac"
+
+
 def find_jdk() -> Path:
     env = os.environ.get("JAVA_HOME")
     found = _first_existing([
         Path(env) if env else None,
         ROOT / ".tools" / "jdk8-x64",
     ])
-    if found and not (found / "bin" / "javac.exe").exists():
-        for candidate in sorted(found.glob("zulu*/bin/javac.exe")):
-            return candidate.parent.parent
-    if not found:
-        raise SystemExit("JDK 8 was not found. Set JAVA_HOME to a JDK 8 directory.")
-    return found
+    if found:
+        javac = _javac_name()
+        if not (found / "bin" / javac).exists():
+            for candidate in sorted(found.glob(f"zulu*/bin/{javac}")):
+                return candidate.parent.parent
+        if (found / "bin" / javac).exists():
+            return found
+    which = shutil.which(_javac_name())
+    if which:
+        return Path(which).resolve().parent.parent
+    raise SystemExit("javac was not found. Set JAVA_HOME to a JDK directory (Java 8 or newer).")
+
+
+def jdk_tool(jdk: Path, name: str) -> Path:
+    suffix = ".exe" if sys.platform == "win32" else ""
+    return jdk / "bin" / f"{name}{suffix}"
 
 
 def find_sdl_include() -> Path:
@@ -82,6 +96,7 @@ def find_sdl_include() -> Path:
         Path(env) if env else None,
         ROOT / ".tools" / "sdl2-inc",
         Path(r"D:\R36S\EasyMrp\.tools\sdl2-inc"),
+        None if sys.platform == "win32" else Path("/usr/include"),
     ])
     if not found or not (found / "SDL2" / "SDL.h").is_file():
         raise SystemExit("SDL2 headers were not found. Set SDL2_INCLUDE to a directory containing SDL2/SDL.h.")
@@ -129,8 +144,8 @@ def _javac_args_sources(paths: list[Path], argfile: Path) -> None:
 def build_host_jar() -> Path:
     """Compiles FreeJ2ME + EasyJ2me overrides into runtime/easyj2me-host.jar."""
     jdk = find_jdk()
-    javac = jdk / "bin" / "javac.exe"
-    jar = jdk / "bin" / "jar.exe"
+    javac = jdk_tool(jdk, "javac")
+    jar = jdk_tool(jdk, "jar")
     frames = FREEJ2ME_SRC / "org" / "recompile" / "freej2me"
     sources: list[Path] = []
     for path in sorted(FREEJ2ME_SRC.rglob("*.java")):
@@ -176,8 +191,8 @@ def build_api_jar() -> Path:
     the real FreeJ2ME classes inside easyj2me-host.jar.
     """
     jdk = find_jdk()
-    javac = jdk / "bin" / "javac.exe"
-    jar = jdk / "bin" / "jar.exe"
+    javac = jdk_tool(jdk, "javac")
+    jar = jdk_tool(jdk, "jar")
     sources: list[Path] = []
     for path in sorted((FREEJ2ME_SRC / "javax").rglob("*.java")):
         if "microui" in path.parts:
@@ -218,18 +233,40 @@ def build_sample() -> Path:
 def compile_preview() -> Path:
     zig = find_zig()
     sdl_inc = find_sdl_include()
-    sdl_dll = find_sdl_dll()
     out_dir = BUILD / "preview"
     out_dir.mkdir(parents=True, exist_ok=True)
-    exe = out_dir / "easyj2me.exe"
     sources = [str(ROOT / "src" / name) for name in APP_SOURCES]
-    run([
-        str(zig), "cc", "-target", "x86_64-windows-gnu", "-std=c11", "-O2", "-DSDL_MAIN_HANDLED",
-        f"-I{ROOT / 'src'}", f"-I{sdl_inc}", *sources, str(sdl_dll), "-o", str(exe),
-    ])
-    shutil.copy2(sdl_dll, out_dir / "SDL2.dll")
+    if sys.platform == "win32":
+        sdl_dll = find_sdl_dll()
+        exe = out_dir / "easyj2me.exe"
+        run([
+            str(zig), "cc", "-target", "x86_64-windows-gnu", "-std=c11", "-O2", "-DSDL_MAIN_HANDLED",
+            f"-I{ROOT / 'src'}", f"-I{sdl_inc}", *sources, str(sdl_dll), "-o", str(exe),
+        ])
+        shutil.copy2(sdl_dll, out_dir / "SDL2.dll")
+    else:
+        exe = out_dir / "easy-j2me"
+        run([
+            str(zig), "cc", "-std=gnu11", "-D_GNU_SOURCE", "-O2", "-DSDL_MAIN_HANDLED",
+            f"-I{ROOT / 'src'}", f"-I{sdl_inc}", *sources,
+            "-lSDL2", "-lpthread", "-lm", "-ldl", "-o", str(exe),
+        ])
     # v0.3.0: the header/about mark is the real packaged app icon (app_dir/icon.png).
     shutil.copy2(ROOT / "store" / "icon.png", out_dir / "icon.png")
+    # The preview's app dir is its working directory: keep the host jars and the
+    # UI font beside the executable so `dev.sh run` works without extra setup.
+    runtime_dir = out_dir / "runtime"
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("easyj2me-host.jar", "j2me-cli.jar"):
+        src = BUILD / name
+        if src.is_file():
+            shutil.copy2(src, runtime_dir / name)
+    fonts_dir = out_dir / "assets" / "fonts"
+    fonts_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("EasyJ2meSans.ttf", "GizletSans-Regular.ttf"):
+        src = ROOT / "assets" / "fonts" / name
+        if src.is_file():
+            shutil.copy2(src, fonts_dir / name)
     print(f"preview: {exe}")
     return exe
 

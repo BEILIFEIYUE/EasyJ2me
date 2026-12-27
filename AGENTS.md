@@ -26,9 +26,11 @@
 - **No bundled commercial content.** Only the original demo `runtime/demo/BeanSaga.jar` ships in
   `runtime/demo/`; user `.jar` files are read from the J2ME directory (default `/media/tf1/EasyJ2me`) and are
   never auto-deleted.  Deleting a game only removes the file the player confirmed.
-- **Display settings** (position, mode, orientation, frame rate) follow EasyMrp: AUTO = fit,
-  integer 2x–6x clamp to the largest fitting scale, output never overflows the screen.  The logical
-  UI is 640x480 scaled by `min(w/640, h/480)`.
+- **Display settings** has seven rows: position, mode, screen size, orientation, frame rate, game
+  speed (1x-4x virtual clock, live while running), HD render (1x-4x supersampling, default 2x,
+  restart to apply) and picture filter (细腻 Smooth / 关 Off, live).  Position/mode/orientation/frame
+  rate follow EasyMrp: AUTO = fit, integer 2x–6x clamp to the largest fitting scale, output never
+  overflows the screen.  The logical UI is 640x480 scaled by `min(w/640, h/480)`.
 
 ## 8-way D-pad / stick synthesis (2024 update)
 
@@ -84,7 +86,8 @@ once (`migrate_legacy_jars_once`, marker `<save_dir>/.migrated-tf1`; the old fol
   Before this, in-game keys were silently dropped when input_fd was still -1.
 - `input.bin` — appended by `host_send_key()` as `K + <keycode>\n` / `K - <keycode>\n` (space separated)
   and flushed with `_commit`/`fsync`.  The Java host keeps a byte offset and consumes only complete
-  lines; it never truncates the file (that raced and swallowed commands).
+  lines; it never truncates the file (that raced and swallowed commands).  Game speed changes
+  while a game runs are appended as `S <factor>\n` (`host_send_speed`).
 - `frame.raw` — 240*320 little-endian RGB565 canvas written with `"rws"`; `frame.seq` — one byte
   incremented after each frame; `frame.size` — `"W H"` of the MIDlet's real LCD (written every
   200 ms and at start).
@@ -621,3 +624,36 @@ first release; do not promote to stable without the player's approval.  Never co
   published 2026-12-22T13:44:03Z; stable install resolves tag v0.3.0-dev.19 and runtime-java 21.0.13.2;
   Store package 7,149,225 bytes.  GitHub main was f2d2b73 when published; this release note is the next docs
   commit (also tagged v0.3.0 on GitHub).
+
+- 2026-12-26/27 (feature branch, 4 changes on top of f2d2b73, pending upstream PR; not pushed to Store):
+  1. Game speed 1x-4x: `VirtualClock.java`/`VirtualTimer.java` in `src/java/org/recompile/mobile/`
+     provide a scaled clock; `MIDletLoader` rewrites `System.currentTimeMillis/nanoTime`,
+     `Thread.sleep`, `Object.wait` and `java.util.Timer` to them.  Display settings row "游戏速度 /
+     Game speed" (1x-4x) is sent in start.txt as `SPEED <n>`, and live changes while a game runs are
+     appended to input.bin as `S <factor>\n` (`host_send_speed`).
+  2. HD rendering 1x-4x: `PlatformImage.renderScale` makes every image a physical multiple;
+     `PlatformGraphics`/`PlatformFont` draw supersampled text and blits (`fastBlit` row arraycopy /
+     hand-written SrcOver, drawRegion transforms, cached font metrics, ported from the old
+     EasyJ2me-HD).  Display sent as `HD <n>`; frame is `lcd_width * hd_scale` wide and the SDL
+     texture uses Linear scaling when hd > 1.  Display settings row "高清渲染 / HD render"
+     (default 2x); applies on next game start.
+  3. Picture filter: `app_update_shader_texture` in `src/main.c` (edge-aware upscaler with min/max
+     clamp, up to 4 pthread workers on non-Windows) used when `lcd_filter == LCD_FILTER_SMOOTH`;
+     Display settings row "画面滤镜 / Picture filter" (细腻 Smooth / 关 Off), live in `render_scene`
+     because it reads `app_cur_settings(app)`.  `settings.ini` and per-game `profiles.ini`
+     gained speed / hd / lcd_filter columns (defaults 1x / 2x / Smooth).
+     New UI strings: `scripts/subset_font.py assets/fonts/GizletSans-Regular.ttf
+     assets/fonts/EasyJ2meSans.ttf` regenerated `EasyJ2meSans.ttf`.
+  4. Gizlet skill conventions (skill revision 662b750, /tmp/gizlet-skill): `gizlet.toml` description
+     and zh-CN `descriptions` lead with the experience and mention the three new features, seven
+     screenshots (store/screenshot-6-phone.png, -7-about.png added, -8-title.png removed), controls
+     actions ≤60 chars with corrected L/R/dpad bindings; `store/about.en.md`/`about.zh-CN.md`
+     features/controls/tips/credits; README and ASSETS updated; `scripts/dev.py` builds the host
+     jars and `build/preview/easy-j2me` on Linux too (OpenJDK 21 `javac`/`jar` via `jdk_tool()`,
+     `shutil.which("javac")` fallback, `SDL2_INCLUDE` fallback `/usr/include`, `-std=gnu11
+     -D_GNU_SOURCE`).  Linux preview host: `ZIG=... SDL2_INCLUDE=... GIZLET_SDL2_LIB=...
+     EASYJ2ME_JAVA=/usr/bin/java build/preview/easy-j2me` run from `build/preview` with
+     `SDL_VIDEODRIVER=dummy` for captures; scenario `display_adv` = SELECT, A, 6xDown opens the
+     scrolled display rows (游戏速度/高清渲染/画面滤镜); `game --keys "F,,"` gives deterministic live
+     gameplay for the store game screenshot.  `python3 /tmp/gizlet-skill/skills/gizlet-dev/scripts/
+     check-project.py .` reports 0 errors, 1 warning (no wasm32 web package: FreeJ2ME needs a JVM).
